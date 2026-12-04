@@ -32,13 +32,15 @@
 - Status: جاري
 - Requirement: Create a local Room database foundation for website sources, media titles, episodes, source-title relationships, player entries, and scan history. Keep source deletion from removing titles still referenced by another source.
 - Done: Added KSP plugin 2.3.12; Room 2.8.5 runtime/compiler dependencies; six Room entities with foreign keys and indices; DAOs with Flow queries and CRUD operations; source deletion transaction that removes orphaned titles only; Room database singleton; repository boundary. Commits: `fae5809570b1e6d42050f963a031917a0e5041e5`, `3812c45e82c01efb426096a615bb698a35bc59aa`, `4cec29daf42bf493c36004e85c2ff760fc157292`, `cc9846fd844fdd07abff01ea111b181e864745f7`, `e0690230fb59bc52f5b5f75228d0a67d9bed24ce`, `8198318b9646c2ecfadae958c50147b5c448f2dd`.
-- Remaining: Pull the commits into Termux; build; fix only any verified build errors; then add repository-backed UI behavior.
-- Failures: No build verification has been run for the Room implementation yet.
+- Remaining: Connect the Sources screen to the Room repository and implement real source CRUD (add, edit, enable/disable, delete). Then perform one consolidated build and test the actual source-management behavior on the phone.
+- Verification: User pulled the Room changes and reported `BUILD SUCCESSFUL in 10m 35s` using `./gradlew assembleDebug --no-daemon --max-workers=1`. This confirms compilation only; Room persistence and DAO behavior have not yet been exercised on-device. No APK installation was requested or needed for this backend-only verification.
+- Failures: None in the Room compilation.
 - New information: Official Android documentation lists Room 2.8.5 as stable and recommends KSP for Kotlin projects. The KSP plugin was added without changing the existing Android, Kotlin, Compose, SDK, or Gradle wrapper versions.
-- Lessons: The updated Compose interface builds successfully on the user's device with `./gradlew assembleDebug --no-daemon --max-workers=1`. Continue using one build worker and avoid unnecessary environment checks.
+- Lessons: The updated Compose interface and initial Room layer compile on the user's device. A build took 10m 35s, so avoid building after each backend edit. Batch related backend/UI integration work and build only at a meaningful on-device verification milestone. Use `./gradlew assembleDebug --no-daemon --max-workers=1`.
 - Complete: No.
 
 ## Project rules and scope
+- Avoid repeated Gradle builds for every backend edit. Batch related work and build only when a meaningful phone-side verification or functional test is ready; install the APK only when a visible UI change needs testing.
 - Work only in `tombad8900/MediaFlow`. Do not inspect, fetch, clone, or modify other repositories unless the user explicitly authorizes it.
 - Preserve the approved product scope in `PROJECT_MASTER_PLAN.md`.
 - Do not add unrelated features, cloud accounts, paid services, AI recommendations, or social features.
@@ -54,4 +56,4 @@
 - 2026-12-04: Committed the initial Android/Compose scaffold and generated Gradle Wrapper scripts/JAR in the Termux working copy.
 - 2026-12-04: Initial debug build succeeded after reducing Gradle heap to 768 MB and using one worker; user installed and opened the APK.
 - 2026-12-04: Committed the library-first Arabic Compose UI; user pulled it, built successfully in 1m 29s, installed it, and approved the appearance.
-- 2026-12-04: Added the initial Room persistence layer on GitHub. Build verification and UI integration remain pending.
+- 2026-12-04: Added the initial Room persistence layer on GitHub; user pulled it and confirmed `BUILD SUCCESSFUL in 10m 35s`. Compilation is verified; runtime database behavior and Sources-screen integration remain pending.
