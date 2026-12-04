@@ -23,8 +23,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.scanner.PlayerCandidate
 import org.json.JSONArray
@@ -40,11 +38,7 @@ fun PlayerProbeDialog(
     val latestOnFinished by rememberUpdatedState(onFinished)
     var webView: WebView? by remember(title.id) { mutableStateOf(null) }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        AlertDialog(
+    AlertDialog(
             onDismissRequest = onClose,
             title = { Text("استخراج مشغلات: ${title.title}") },
             text = {
@@ -126,8 +120,7 @@ fun PlayerProbeDialog(
             confirmButton = {
                 TextButton(onClick = onClose) { Text("إغلاق") }
             }
-        )
-    }
+    )
 
     DisposableEffect(title.id) {
         onDispose {
@@ -179,7 +172,7 @@ private const val EXTRACT_SCRIPT = """
     } catch (_) {}
   });
   performance.getEntriesByType('resource').forEach((entry) => {
-    if (/.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name)) add(entry.name, 'media');
+    if (/\\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name)) add(entry.name, 'media');
   });
   return JSON.stringify(found);
 })()
