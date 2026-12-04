@@ -52,17 +52,23 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     /** Returns false when another source already uses the same URL. */
     suspend fun saveSource(source: WebsiteSourceEntity): Boolean {
         val existing = sourceDao.findByUrl(source.url)
-        if (existing != null && existing.id != source.id) return false
+        if (existing != null && existing.id != source.id) {
+            logDiagnostic("WARNING", "SOURCES", "رفض إضافة موقع مكرر", "url=${source.url}")
+            return false
+        }
         sourceDao.upsert(source)
+        logDiagnostic("SUCCESS", "SOURCES", "تم حفظ الموقع", "sourceId=${source.id}; name=${source.name}; url=${source.url}")
         return true
     }
 
     suspend fun setSourceEnabled(sourceId: Long, enabled: Boolean) {
         sourceDao.setEnabled(sourceId, enabled)
+        logDiagnostic("INFO", "SOURCES", if (enabled) "تم تفعيل الموقع" else "تم تعطيل الموقع", "sourceId=$sourceId")
     }
 
     suspend fun deleteSource(sourceId: Long) {
         sourceDao.deleteSourceAndOrphanedTitles(sourceId)
+        logDiagnostic("WARNING", "SOURCES", "تم حذف الموقع", "sourceId=$sourceId")
     }
 
     /**
