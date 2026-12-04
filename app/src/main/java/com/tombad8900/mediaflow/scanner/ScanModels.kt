@@ -15,7 +15,8 @@ data class WebsiteScanResult(
     val pagesVisited: Int,
     val pagesSkipped: Int,
     val linksFound: Int = 0,
-    val linksQueued: Int = 0
+    val linksQueued: Int = 0,
+    val pageDiagnostics: List<String> = emptyList()
 )
 
 fun interface MediaMetadataExtractor {
