@@ -47,6 +47,18 @@
 - Lessons: Website structures differ; keep transport, link discovery, metadata extraction, and persistence separate. The initial extractor uses Open Graph, Twitter metadata, JSON-LD type hints, and conservative URL hints. This is a baseline, not proof of broad compatibility. Do not add website-specific selectors without inspecting an authorized test source. Do not bypass login, CAPTCHA, DRM, or access restrictions.
 - Complete: No.
 
+
+### Task: Central diagnostic logging foundation
+- Status: جاري — initial local storage, settings access, export/copy/delete, and scan lifecycle hooks implemented; build and device verification pending
+- Requirement: Provide one local diagnostic timeline for application events and failures, with timestamps, severity, category, details, per-entry deletion, full clear, copy, and export. Redact sensitive values and keep a bounded history.
+- Done: Added a Room diagnostic event entity and DAO; added a version 1 to 2 database migration without destructive reset; added a central privacy-aware DiagnosticLogger; exposed diagnostic operations through MediaFlowRepository; added a diagnostics screen reachable from Settings with expandable event details, copy-one/copy-all, text export through Android's document picker, individual deletion, and clear-all; logged app startup, bottom-navigation changes, website source CRUD, and the main scan lifecycle including scan summary, persistence, completion, and exceptions.
+- Current limits: This is the shared logging foundation, not yet complete instrumentation of every subsystem. Future browser, ad-filter, player, backup, and background-worker code must call the same logger. Scanner per-page internal events and uncaught process-level crashes are not yet captured.
+- Privacy/retention: Events are stored only in the local Room database; likely sensitive key/value patterns and sensitive URL query parameters are redacted; details are length-limited; the logger trims history to the latest 5000 entries and the UI displays the latest 1000.
+- Verification: Not built or tested on device yet. The migration, UI, export, deletion, and data retention require verification.
+- Failures: None reported yet.
+- Remaining: Pull the changes, build once, install manually because the Termux SDK adb binary is incompatible, verify existing database migration preserves saved websites, open Settings > Diagnostics, trigger one scan, inspect its events, copy/export, delete one event, and clear the log. Then incrementally instrument each future subsystem.
+- Complete: No.
+
 ## Project rules and scope
 - Avoid repeated Gradle builds for every backend edit. Batch related work and build only when a meaningful phone-side verification or functional test is ready; install the APK only when a visible UI change needs testing.
 - Work only in `tombad8900/MediaFlow`. Do not inspect, fetch, clone, or modify other repositories unless the user explicitly authorizes it.
@@ -68,3 +80,4 @@
 - 2026-12-04: Added the initial Room persistence layer on GitHub; user pulled it and confirmed `BUILD SUCCESSFUL in 10m 35s`. Compilation is verified; runtime database behavior remains subject to functional tests.
 - 2026-12-04: Implemented Room-backed website source management on GitHub. User pulled the changes, confirmed `BUILD SUCCESSFUL in 2m 14s`, and tested add/edit/delete/enable/disable interactions successfully.
 - 2026-12-04: Implemented the first modular static website scanner foundation on GitHub, including bounded HTTP crawling, generic HTML metadata extraction, Room persistence and scan history, and a manual scan control. The first build succeeded after a Kotlin nullability fix. ADB installation failed due to an incompatible SDK adb binary; the user installed the APK manually. First my-ciima test visited 1 page and discovered 0 works. Added generic link-count diagnostics and www-alias handling for the next test.
+- 2026-12-04: Began the approved central diagnostics feature: Room v2 migration, local diagnostic event storage, privacy-aware redaction, Settings entry, event viewer, copy/export/delete/clear, and initial app/navigation/source/scan logging. Build and device verification are pending.
