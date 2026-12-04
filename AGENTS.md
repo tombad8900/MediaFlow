@@ -3,7 +3,7 @@
 ## Before making changes
 1. Read `PROJECT_MASTER_PLAN.md`.
 2. Read `MASTER_TASKS.md`.
-3. Inspect the existing project structure and relevant code.
+3. Inspect the existing project structure and relevant code in this repository only.
 4. Verify assumptions against actual files and tool output.
 
 ## Project rules
@@ -11,7 +11,7 @@
 - Do not add unrelated features without explicit approval.
 - Keep the UI RTL-ready and support Arabic.
 - Keep scanning, extraction, filtering, storage, browser, and playback logic modular.
-- Inspect reference implementations before proposing reuse.
+- Work only in the MediaFlow repository. Do not inspect, fetch, clone, or modify other repositories unless the user explicitly authorizes it.
 - Never assume code works without testing it.
 - Never expose or commit secrets, cookies, tokens, or credentials.
 - Respect source ownership when deleting records.
