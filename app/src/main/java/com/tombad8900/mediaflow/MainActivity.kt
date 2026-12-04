@@ -42,11 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tombad8900.mediaflow.data.MediaFlowDatabase
+import com.tombad8900.mediaflow.data.MediaFlowRepository
+import com.tombad8900.mediaflow.ui.sources.SourcesScreen
 
 private val MediaFlowNavy = Color(0xFF142536)
 private val MediaFlowTeal = Color(0xFF087F83)
@@ -85,6 +89,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MediaFlowApp() {
+    val context = LocalContext.current
+    val repository = remember { MediaFlowRepository(MediaFlowDatabase.getInstance(context)) }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = MediaFlowColorScheme) {
             var destination by rememberSaveable { mutableStateOf(MainDestination.Library.name) }
@@ -115,7 +122,7 @@ private fun MediaFlowApp() {
                         MainDestination.Library -> LibraryScreen(
                             onOpenSources = { destination = MainDestination.Sources.name }
                         )
-                        MainDestination.Sources -> SourcesScreen()
+                        MainDestination.Sources -> SourcesScreen(repository = repository)
                         MainDestination.Settings -> SettingsScreen()
                     }
                 }
@@ -248,63 +255,6 @@ private fun EmptyLibraryCard(onOpenSources: () -> Unit) {
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text("إدارة المواقع")
-            }
-        }
-    }
-}
-
-@Composable
-private fun SourcesScreen() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp)
-    ) {
-        Text(
-            text = "مواقعك",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MediaFlowNavy
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "أدر المواقع التي تريد من MediaFlow فحصها وجمع الأعمال المتاحة منها.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MediaFlowMuted,
-            lineHeight = 22.sp
-        )
-        Spacer(Modifier.height(20.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "لم تتم إضافة مواقع",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "ستظهر المواقع التي تضيفها هنا مع حالة الفحص وآخر تحديث.",
-                    color = MediaFlowMuted,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "إضافة المواقع وربطها بالفحص ستُفعّل في خطوة إدارة المصادر.",
-                    color = MediaFlowTeal,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
         }
     }
