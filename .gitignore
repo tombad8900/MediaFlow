@@ -1,0 +1,28 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.backup
+backups/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,454 @@
+# MediaFlow — Project Master Plan
+
+## 1. Project Identity
+
+- Name: MediaFlow
+- Platform: Android
+- Repository: https://github.com/tombad8900/MediaFlow
+- Development environment: Termux
+- Application language: Kotlin
+- UI framework: Jetpack Compose
+- Product type: Personal media discovery and organization application
+- Monetization: No advertisements, subscriptions, or paid services.
+
+## 2. Vision
+
+MediaFlow collects and organizes information about movies and TV series from multiple websites added by the user.
+
+The user adds sources, MediaFlow scans them, discovers available titles and episodes, extracts available player/source information, and presents the results in one organized library.
+
+The application must remain focused on this purpose. Avoid unrelated features, unnecessary AI features, cloud accounts, social features, and recommendation systems.
+
+## 3. Core User Workflow
+
+1. Add one or more websites.
+2. Configure automatic scanning or start a manual scan.
+3. Discover movies, series, seasons, and episodes.
+4. Extract available media-player and stream information.
+5. Display discovered titles in the main library.
+6. Open a title to view its details, episodes, and available sources.
+7. Play supported media internally or open the relevant player page.
+8. Edit or remove sources and manage their collected results.
+9. Back up and restore the local library.
+
+## 4. Main Application Sections
+
+The application uses a bottom navigation bar.
+
+### 4.1 Home / Library
+- Display discovered movies and series.
+- Show recently discovered titles.
+- Search the local library.
+- Filter by movies and series.
+- Open title details.
+- Avoid duplicate entries when multiple sources describe the same title.
+
+### 4.2 Sources / Websites
+- Add multiple website sources.
+- Edit source address and settings.
+- Delete a source.
+- Enable or disable a source.
+- Show scan status and last scan time.
+- Start a manual scan.
+- Configure automatic scanning.
+- Show scan errors without hiding other successful results.
+
+### 4.3 Search and Categories
+- Search discovered titles.
+- Filter by type and available metadata.
+- Browse locally collected categories.
+- Search must operate on the local library without requiring a network request.
+
+### 4.4 Title Details
+For movies:
+- Title and available metadata.
+- Artwork when available.
+- Description and release information when available.
+- Sources associated with the title.
+- Available player entries.
+
+For series:
+- Series details.
+- Seasons.
+- Episodes within each season.
+- Available sources and player entries per episode.
+
+### 4.5 Settings
+- Scan behavior and scheduling.
+- Browser and playback behavior.
+- Ad-blocking controls.
+- Backup and restore.
+- Storage and application information.
+
+## 5. Source Management
+
+A source represents a website added by the user.
+
+Each source should support:
+- Unique local identifier.
+- Website URL.
+- Display name.
+- Enabled/disabled state.
+- Scan configuration.
+- Last scan timestamp.
+- Last scan result.
+- Error details when applicable.
+
+Multiple sources must be supported.
+
+Removing a source must remove its source-specific relationships and extracted player entries. A title must only be deleted when no other source still references it.
+
+Editing a source must not accidentally erase unrelated titles or data belonging to other sources.
+
+## 6. Scanning Engine
+
+The scanning engine is responsible for discovering relevant content from configured websites.
+
+Required capabilities:
+- Manual scanning.
+- Automatic scanning.
+- Multiple source support.
+- Scan progress and status.
+- Duplicate detection.
+- Error handling per source.
+- Safe cancellation.
+- Respect for Android background execution limits.
+
+The implementation should support different website structures through a modular extraction architecture rather than assuming every website uses the same HTML layout.
+
+### Discovery stages
+1. Fetch or open the source.
+2. Identify relevant pages and navigation links.
+3. Identify movie and series pages.
+4. Extract available title metadata.
+5. Identify seasons and episodes.
+6. Discover player pages and media references.
+7. Normalize and store the results.
+8. Record scan status and errors.
+
+Static pages may be processed using HTTP and HTML parsing. Dynamic pages may require the embedded WebView.
+
+Do not assume that a website can always be scanned automatically. Record unsupported structures and provide clear error information.
+
+## 7. Player and Media Extraction
+
+MediaFlow should associate discovered players with the correct movie or episode.
+
+Store, when available:
+- Player page URL.
+- Media URL.
+- Source website.
+- Related title or episode.
+- Media type or format.
+- Relevant non-secret request headers, only when required and safe.
+- Discovery timestamp.
+- Availability or last-check status.
+
+Supported media possibilities include:
+- HLS.
+- MP4.
+- DASH when supported by the selected playback stack.
+- Embedded player pages.
+
+Do not assume every extracted URL is directly playable. Some URLs require a webpage context, temporary session, or supported browser behavior.
+
+Do not store account passwords or expose private tokens in logs, backups, or repository files.
+
+## 8. Embedded Browser
+
+The embedded browser is an internal component used for:
+- Scanning dynamic websites.
+- Loading pages that require JavaScript.
+- Opening player pages when direct playback is unavailable.
+- Supporting websites that depend on browser context.
+
+It is not a separate general-purpose browsing section.
+
+The browser should:
+- Keep navigation within the relevant workflow.
+- Report loading and playback errors.
+- Support required JavaScript where appropriate.
+- Avoid unnecessary permissions.
+- Provide a clear way to return to the application.
+- Keep website data isolated as reasonably supported by Android WebView.
+
+Use Android WebView initially. Keep browser-related code behind a component boundary so the implementation can evolve if testing demonstrates that another engine is necessary.
+
+## 9. Ad Blocking
+
+Ad blocking is a core requirement, not an optional unrelated add-on.
+
+It should be considered during:
+- Website scanning.
+- Embedded browser navigation.
+- Player-page loading.
+- Media viewing.
+
+Implementation must be based on tested filtering techniques and documented compatibility behavior.
+
+Requirements:
+- Maintain a clear filtering component.
+- Allow filtering rules to be updated.
+- Avoid blocking essential website functionality.
+- Handle false positives.
+- Provide a way to disable filtering for troubleshooting.
+- Test representative websites and player pages.
+
+Important limitation: no implementation can guarantee that every website will remain unaware of filtering or that all advertisements and tracking mechanisms will always be blocked. Do not bypass DRM, authentication, or access restrictions.
+
+Before implementing this subsystem, inspect the user's existing reference projects, especially CinemaStream-Native, and reuse only code whose behavior and compatibility have been verified.
+
+## 10. Playback
+
+Use Android Media3 / ExoPlayer for supported direct media streams.
+
+Playback behavior:
+- Play compatible direct media URLs internally.
+- Support HLS and MP4 where compatible.
+- Support DASH only where the chosen Media3 configuration and stream permit it.
+- Open embedded player pages in the internal WebView when direct playback is not possible.
+- Offer external application handling when appropriate.
+- Associate playback entries with their title, episode, and originating source.
+- Show understandable errors for unsupported or expired streams.
+
+DRM support is not assumed. Do not claim compatibility until it is implemented and tested.
+
+## 11. Local Data and Database
+
+Use Room over SQLite for persistent local storage.
+
+Initial logical entities:
+
+### WebsiteSource
+Stores configured websites and scan settings.
+
+### MediaTitle
+Stores movies and series with normalized metadata.
+
+### Episode
+Stores series episodes and season information.
+
+### SourceTitle
+Associates a title with one or more websites.
+
+### MediaPlayer
+Stores player pages and media references associated with titles or episodes and their source.
+
+### ScanHistory
+Stores scan timestamps, outcomes, and relevant error information.
+
+Relationships must support the same title being discovered on multiple websites.
+
+Use stable identifiers and normalized URLs where possible. Duplicate detection must not merge unrelated titles simply because their names are similar.
+
+### Deletion rules
+- Deleting a website removes its own associations and player records.
+- Preserve a title if another source still references it.
+- Delete an orphaned title and its dependent records only when no source references it.
+- Deleting one player entry must not delete other entries for the same title.
+
+## 12. Backup and Restore
+
+Support local backup and restore.
+
+Backup should include:
+- Database records.
+- Source definitions.
+- Title and episode metadata.
+- Player/source associations.
+- Relevant application settings.
+
+Backup must not expose secrets or private authentication data.
+
+Requirements:
+- Export to a user-accessible location.
+- Restore from a previously created backup.
+- Validate backup structure before restoration.
+- Avoid silently overwriting current data.
+- Report success or failure clearly.
+
+Cloud synchronization is outside the initial scope.
+
+## 13. Privacy and Security
+
+- Store the library locally.
+- Do not upload user data to an external server.
+- Do not include tokens, passwords, cookies, or private data in Git.
+- Avoid logging sensitive request headers.
+- Request only necessary Android permissions.
+- Validate imported backup files.
+- Treat website content as untrusted input.
+- Use HTTPS where supported.
+- Do not bypass authentication, DRM, or access controls.
+
+## 14. Proposed Technical Architecture
+
+Initial technology choices:
+
+- Kotlin.
+- Jetpack Compose.
+- Android WebView.
+- Room / SQLite.
+- WorkManager for scheduled background work.
+- OkHttp for HTTP requests.
+- Jsoup for static HTML parsing.
+- AndroidX Media3 / ExoPlayer for direct playback.
+- DataStore for application preferences.
+- Coroutines for asynchronous operations.
+
+Architecture should separate:
+- UI and navigation.
+- Local data and repositories.
+- Website source management.
+- Scanning and discovery.
+- Metadata extraction.
+- Player extraction.
+- Ad filtering.
+- Browser integration.
+- Playback.
+- Backup and restore.
+
+Keep website-specific extraction logic modular. Avoid placing the entire scanning engine inside UI screens.
+
+Technical versions and dependency compatibility must be checked against the actual Android build environment before implementation.
+
+## 15. UI and Design Principles
+
+- Original visual identity, not a copy of another application.
+- Arabic and RTL support from the beginning.
+- Clear navigation and readable layouts.
+- Consistent components and spacing.
+- Responsive layouts for different screen sizes.
+- Loading, empty, success, and error states.
+- Main library is the primary destination.
+- Bottom navigation is the approved navigation model.
+- No separate manual browsing section.
+
+## 16. Development Phases
+
+### Phase 0 — Repository and specification
+- Create the independent GitHub repository.
+- Store the master plan and project instructions.
+- Inspect reference projects and record verified reusable findings.
+
+### Phase 1 — Android foundation
+- Verify Android SDK, Java, Gradle, and Kotlin compatibility.
+- Create the Android project.
+- Configure application identity and build settings.
+- Establish Compose navigation and RTL foundations.
+- Produce and verify a working debug build.
+
+### Phase 2 — Local library
+- Implement Room entities and relationships.
+- Implement repositories.
+- Build the main library and title details.
+- Verify duplicate and deletion behavior.
+
+### Phase 3 — Website management
+- Add, edit, enable, disable, and delete websites.
+- Implement source status and scan history.
+
+### Phase 4 — Discovery engine
+- Implement static page scanning.
+- Add modular extraction.
+- Add dynamic WebView scanning.
+- Verify results against real test sources.
+
+### Phase 5 — Player extraction
+- Associate players with titles and episodes.
+- Handle supported media references.
+- Verify browser fallback.
+
+### Phase 6 — Ad filtering
+- Inspect and adapt verified reference implementations.
+- Integrate filtering into scanning and browser workflows.
+- Test compatibility and false positives.
+
+### Phase 7 — Playback
+- Integrate Media3.
+- Implement WebView and external playback fallbacks.
+- Verify supported formats and error states.
+
+### Phase 8 — Backup and hardening
+- Implement export and restore.
+- Test deletion, recovery, data integrity, and failure handling.
+- Verify privacy and permissions.
+
+### Phase 9 — Release readiness
+- Test on the target Android device.
+- Fix blocking defects.
+- Document limitations and build instructions.
+- Produce a verified release build.
+
+## 17. Acceptance Criteria
+
+The application is not considered complete until:
+- It builds successfully.
+- Multiple websites can be managed.
+- Manual and automatic scanning work within Android constraints.
+- Discovered titles appear in the library.
+- Series and episodes are represented correctly.
+- Player entries are associated with the correct content.
+- Supported direct media can play.
+- Embedded player pages can open when needed.
+- Ad filtering is integrated and tested.
+- Deleting a source preserves data belonging to other sources.
+- Backup and restore work.
+- RTL and Arabic UI are usable.
+- No private secrets are committed to Git.
+
+## 18. Risks and Known Limitations
+
+- Website layouts vary and can change without notice.
+- Some sites render content dynamically.
+- Some media URLs expire or require session context.
+- Android may defer background tasks.
+- WebView behavior differs across Android versions.
+- Ad filters can cause false positives or break player pages.
+- Some streams are unsupported by Media3.
+- DRM and protected playback are not guaranteed.
+- Automatic discovery cannot be guaranteed for every website.
+
+Record each verified limitation and its reproduction steps rather than hiding failures.
+
+## 19. Confirmed Product Decisions
+
+| Decision | Approved value |
+|---|---|
+| Application name | MediaFlow |
+| Platform | Android |
+| Website sources | Multiple |
+| Scan mode | Automatic, with manual control |
+| Main destination | Library of discovered titles |
+| Browser | Embedded; scanning and playback only |
+| Navigation | Bottom navigation |
+| Player behavior | Internal and external/browser fallback |
+| Backup | Local export and restore |
+| Ad blocking | Integrated core subsystem |
+| Database | Local |
+| Monetization | None |
+| Cloud account | Not required |
+| Design | Original, RTL-first |
+
+## 20. Open Technical Decisions
+
+The following are implementation decisions, not reasons to delay the project:
+- Exact Android minimum SDK.
+- Compatible dependency versions.
+- Final Room schema and migration strategy.
+- Scanning concurrency and resource limits.
+- Website-specific extraction interfaces.
+- Ad-filter engine and rule format.
+- Exact backup file format.
+
+Resolve these through repository inspection, compatibility checks, and working prototypes. Document the reason for each decision.
+
+## 21. Change Control
+
+- Preserve the original product vision.
+- Do not add features outside the defined scope without explicit approval.
+- Inspect existing code before changing it.
+- Prefer small, verifiable implementation steps.
+- Do not mark a task complete without evidence.
+- Record failed approaches and their reasons.
+- Keep the master plan updated when an approved decision changes.
