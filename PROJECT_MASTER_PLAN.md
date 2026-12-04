@@ -25,7 +25,8 @@ The application must remain focused on this purpose. Avoid unrelated features, u
 2. Configure automatic scanning or start a manual scan.
 3. Discover movies, series, seasons, and episodes.
 4. Extract available media-player and stream information.
-5. Display discovered titles in the main library.
+5. Generate and maintain one independent local data file for every discovered movie or series, containing its metadata, episode structure when available, and associated player entries.
+6. Display discovered titles in the main library.
 6. Open a title to view its details, episodes, and available sources.
 7. Play supported media internally or open the relevant player page.
 8. Edit or remove sources and manage their collected results.
@@ -154,10 +155,18 @@ Do not assume every extracted URL is directly playable. Some URLs require a webp
 
 Do not store account passwords or expose private tokens in logs, backups, or repository files.
 
+### Independent per-title files
+- In addition to Room, MediaFlow must automatically create one independent local data file for every discovered movie or series; the user must not manually create or populate these files.
+- Each file must contain the title's stable local identifier, title metadata, source references, seasons/episodes when available, and all player entries associated with that title or its episodes.
+- Use a documented, versioned machine-readable format (initially JSON) and a stable per-title filename/identifier. Update the same file when metadata or player entries change; do not create duplicates on every scan.
+- Write updates atomically and keep the database as the source of truth; provide a reproducible export/regeneration path if a file is missing.
+- Do not include passwords, cookies, authorization headers, or private/temporary secrets in the files. Expiring URLs must be marked as potentially temporary rather than treated as permanent.
+
 ## 8. Embedded Browser
 
 The embedded browser is an internal component used for:
 - Scanning dynamic websites.
+- Loading player pages that construct their player or media URL through JavaScript; after normal page execution, inspect accessible DOM/player attributes and browser resource information for candidate media URLs, without bypassing authentication, DRM, CAPTCHA, or access controls.
 - Loading pages that require JavaScript.
 - Opening player pages when direct playback is unavailable.
 - Supporting websites that depend on browser context.
@@ -368,8 +377,11 @@ Technical versions and dependency compatibility must be checked against the actu
 - Verify results against real test sources.
 
 ### Phase 5 — Player extraction
+- First deliver a vertical-slice proof for one already-saved title before further crawl-prioritization work: discover its player page(s), extract at least one accessible player/media reference, persist the association, and generate/update that title's independent JSON file.
+- Keep extraction site-independent through generic link, embed, DOM, and browser-resource inspection; no hardcoded site-specific selectors or host branches.
+- Use static HTML inspection first; when the player is JavaScript-built, load its page in the embedded WebView, allow normal scripts to run, and inspect accessible player elements/resources for candidate URLs.
 - Associate players with titles and episodes.
-- Handle supported media references.
+- Handle supported media references and mark temporary/expiring references as such.
 - Verify browser fallback.
 
 ### Phase 6 — Ad filtering
