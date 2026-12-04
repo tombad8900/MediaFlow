@@ -36,6 +36,8 @@ class StaticWebsiteScanner(
         val visited = mutableSetOf<String>()
         val discovered = linkedMapOf<String, DiscoveredMedia>()
         var skipped = 0
+        var linksFound = 0
+        var linksQueued = 0
 
         queue.add(start to 0)
         queued.add(start.toString())
@@ -78,7 +80,7 @@ class StaticWebsiteScanner(
                     val html = String(bytes, charset)
                     val finalUrl = response.request.url
                     val finalHost = finalUrl.host.lowercase(Locale.ROOT)
-                    if (finalHost != rootHost && !finalHost.endsWith(".$rootHost")) {
+                    if (!isSameSite(finalHost, rootHost)) {
                         skipped++
                         return@use
                     }
@@ -91,12 +93,13 @@ class StaticWebsiteScanner(
                         val document = Jsoup.parse(html, finalUrl.toString())
                         document.select("a[href]").forEach { anchor ->
                             val candidate = normalizeUrl(anchor.absUrl("href")) ?: return@forEach
-                            val host = candidate.host.lowercase(Locale.ROOT)
-                            if (host != rootHost && !host.endsWith(".$rootHost")) return@forEach
+                            linksFound++
+                            if (!isSameSite(candidate.host, rootHost)) return@forEach
                             if (isExcluded(candidate)) return@forEach
                             val key = candidate.toString()
                             if (queued.size < maxPages * 8 && queued.add(key) && !visited.contains(key)) {
                                 queue.add(candidate to depth + 1)
+                                linksQueued++
                             }
                         }
                     }
@@ -109,7 +112,9 @@ class StaticWebsiteScanner(
         return WebsiteScanResult(
             discovered = discovered.values.toList(),
             pagesVisited = visited.size,
-            pagesSkipped = skipped + queue.size
+            pagesSkipped = skipped + queue.size,
+            linksFound = linksFound,
+            linksQueued = linksQueued
         )
     }
 
@@ -124,6 +129,13 @@ class StaticWebsiteScanner(
             .removeAllQueryParameters("fbclid")
             .removeAllQueryParameters("gclid")
             .build()
+    }
+
+    private fun isSameSite(candidateHost: String, rootHost: String): Boolean {
+        fun canonical(host: String) = host.lowercase(Locale.ROOT).removePrefix("www.")
+        val candidate = canonical(candidateHost)
+        val root = canonical(rootHost)
+        return candidate == root || candidate.endsWith(".$root")
     }
 
     private fun isExcluded(url: HttpUrl): Boolean {
