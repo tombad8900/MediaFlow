@@ -14,13 +14,17 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
             .joinToString(" ") { it.data() + it.html() }.lowercase(Locale.ROOT)
         val ogType = document.selectFirst("meta[property=og:type]")?.attr("content")
             ?.lowercase(Locale.ROOT).orEmpty()
+        val pathSegments = path.split("/").filter { it.isNotBlank() }
+        val lastSegment = pathSegments.lastOrNull().orEmpty()
+        val categorySegments = setOf("movie", "movies", "film", "films", "series", "tv", "shows", "category", "categories", "genre", "genres", "latest", "home", "مسلسلات", "أفلام", "افلام", "تصنيف")
+        val pathLooksLikeDetail = pathSegments.size >= 2 && !categorySegments.contains(lastSegment)
 
         val typeHint = when {
-            structuredType.contains("tvepisode") || path.hasAny("episode", "episodes", "الحلقة", "حلقة") -> "episode"
+            structuredType.contains("tvepisode") || (pathLooksLikeDetail && path.hasAny("episode", "episodes", "الحلقة", "حلقة")) -> "episode"
             structuredType.contains("tvseries") || structuredType.contains("tvshow") ||
-                path.hasAny("series", "tv-show", "مسلسل", "مسلسلات") -> "series"
+                (pathLooksLikeDetail && path.hasAny("series", "tv-show", "مسلسل", "مسلسلات")) -> "series"
             structuredType.contains("\"movie\"") || ogType.contains("video.movie") ||
-                path.hasAny("movie", "movies", "film", "films", "فيلم", "افلام", "أفلام") -> "movie"
+                (pathLooksLikeDetail && path.hasAny("movie", "movies", "film", "films", "فيلم", "افلام", "أفلام")) -> "movie"
             ogType.contains("video.tv_show") -> "series"
             else -> null
         } ?: return null
