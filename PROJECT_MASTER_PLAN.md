@@ -483,3 +483,8 @@ Requirements:
 - Bound event size and retained history to prevent unbounded database growth.
 - Preserve existing user data through explicit Room migrations when adding diagnostic storage.
 - Do not claim complete subsystem coverage until each subsystem has been instrumented and verified.
+
+
+## 23. Listing Page Classification
+
+The generic metadata extractor must distinguish individual title/detail pages from listing routes. Pages whose path identifies a category, genre, latest/popular/upcoming collection, search, archive, or general TV-series listing must not be stored as individual movie or series records merely because their URL slug contains words such as "movie", "film", "series", or their Arabic equivalents. Keep this rule route-based and site-independent; do not add hardcoded selectors for individual test websites. Verify it against both movie/series detail URLs and category/listing URLs before treating the extractor as stable.
