@@ -68,7 +68,7 @@ fun DiagnosticsScreen(repository: MediaFlowRepository, onBack: () -> Unit) {
                         } ?: error("تعذر فتح ملف التصدير.")
                     }
                 }.onSuccess {
-                    repository.logDiagnostic("SUCCESS", "DIAGNOSTICS", "تم تصدير سجل التشخيص", "events=\${snapshot.size}")
+                    repository.logDiagnostic("SUCCESS", "DIAGNOSTICS", "تم تصدير سجل التشخيص", "events=${snapshot.size}")
                 }.onFailure { error ->
                     repository.logDiagnostic("ERROR", "DIAGNOSTICS", "فشل تصدير سجل التشخيص", error.message)
                 }
@@ -79,13 +79,13 @@ fun DiagnosticsScreen(repository: MediaFlowRepository, onBack: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text("التشخيص والسجلات", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Navy)
         Spacer(Modifier.height(6.dp))
-        Text("آخر \${events.size} حدث محفوظ محليًا. يحتفظ التطبيق بحد أقصى 5000 حدث.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Text("آخر ${events.size} حدث محفوظ محليًا. يحتفظ التطبيق بحد أقصى 5000 حدث.", color = Muted, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onBack) { Text("رجوع") }
             OutlinedButton(onClick = {
                 clipboard.setText(AnnotatedString(formatEvents(events)))
-                scope.launch { repository.logDiagnostic("SUCCESS", "DIAGNOSTICS", "تم نسخ سجل التشخيص", "events=\${events.size}") }
+                scope.launch { repository.logDiagnostic("SUCCESS", "DIAGNOSTICS", "تم نسخ سجل التشخيص", "events=${events.size}") }
             }, enabled = events.isNotEmpty()) { Text("نسخ الكل") }
             Button(onClick = { exportLauncher.launch("MediaFlow-diagnostics.txt") }, enabled = events.isNotEmpty()) { Text("تصدير") }
         }
@@ -106,7 +106,7 @@ fun DiagnosticsScreen(repository: MediaFlowRepository, onBack: () -> Unit) {
                         onToggle = { expandedId = if (expandedId == event.id) null else event.id },
                         onCopy = {
                             clipboard.setText(AnnotatedString(formatEvent(event)))
-                            scope.launch { repository.logDiagnostic("INFO", "DIAGNOSTICS", "نسخ حدث تشخيصي", "eventId=\${event.id}") }
+                            scope.launch { repository.logDiagnostic("INFO", "DIAGNOSTICS", "نسخ حدث تشخيصي", "eventId=${event.id}") }
                         },
                         onDelete = { scope.launch { repository.deleteDiagnostic(event.id) } }
                     )
@@ -157,7 +157,7 @@ private fun DiagnosticEventCard(
         Column(Modifier.padding(14.dp)) {
             Text(event.level, color = levelColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Text(event.event, color = Navy, fontWeight = FontWeight.SemiBold)
-            Text("\${formatTime(event.timestamp)}  •  \${event.category}", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text("${formatTime(event.timestamp)}  •  ${event.category}", color = Muted, style = MaterialTheme.typography.bodySmall)
             if (expanded) {
                 event.details?.let {
                     Spacer(Modifier.height(8.dp))
