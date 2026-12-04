@@ -45,7 +45,7 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
         val posterRaw = sequenceOf(
             document.selectFirst("meta[property=og:image]")?.attr("content"),
             document.selectFirst("meta[name=twitter:image]")?.attr("content")
-        ).firstOrNull { it.isNotBlank() }
+        ).firstOrNull { !it.isNullOrBlank() }
         val poster = posterRaw?.let { runCatching { URI(pageUrl).resolve(it).toString() }.getOrNull() }
         val year = Regex("\\b(19|20)\\d{2}\\b").find("$title ${description.orEmpty()}")?.value?.toIntOrNull()
 
