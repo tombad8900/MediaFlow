@@ -68,18 +68,36 @@ class TitleFileExporter(private val filesDir: File) {
         if (value.isNullOrBlank()) return null
         return runCatching {
             val uri = java.net.URI(value)
-            val query = uri.rawQuery?.split("&")?.joinToString("&") { part ->
-                val key = part.substringBefore("=")
-                if (key.lowercase() in sensitiveParameters) "$key=REDACTED" else part
+            val authority = uri.rawAuthority?.substringAfterLast("@") ?: return@runCatching "[invalid-url]"
+            val rawQuery = uri.rawQuery.orEmpty()
+            val safeQuery = rawQuery.split("&").filter { it.isNotBlank() }.joinToString("&") { part ->
+                val key = part.substringBefore("=").lowercase()
+                if (isSensitiveParameter(key)) "${part.substringBefore("=")}=REDACTED" else part
             }
-            java.net.URI(uri.scheme, uri.rawAuthority, uri.rawPath, query, null).toASCIIString()
+            buildString {
+                append(uri.scheme)
+                append("://")
+                append(authority)
+                append(uri.rawPath.orEmpty())
+                if (safeQuery.isNotBlank()) append("?").append(safeQuery)
+            }
         }.getOrDefault("[invalid-url]")
     }
+
+    private fun isSensitiveParameter(key: String): Boolean =
+        key in sensitiveParameters ||
+            key.startsWith("x-amz-") ||
+            key.startsWith("x-goog-") ||
+            key.contains("token") ||
+            key.contains("signature") ||
+            key.contains("auth") ||
+            key.contains("session")
 
     private companion object {
         val sensitiveParameters = setOf(
             "token", "access_token", "auth", "authorization", "key",
-            "signature", "sig", "jwt", "session", "password", "expires"
+            "signature", "sig", "jwt", "session", "password", "expires", "expires_at",
+            "hdnea", "policy", "key-pair-id", "auth_key", "verify"
         )
     }
 }
