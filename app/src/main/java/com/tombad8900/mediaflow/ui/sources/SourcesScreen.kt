@@ -133,6 +133,20 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                     },
                     onEdit = { editingSource = source },
                     onDelete = { deletingSource = source },
+                    onProbe = {
+                        if (probingTitle == null && scanningSourceId == null) {
+                            scope.launch {
+                                val savedTitle = repository.findFirstTitleForSource(source.id)
+                                if (savedTitle?.pageUrl != null) {
+                                    probingSourceId = source.id
+                                    probingTitle = savedTitle
+                                    scanMessage = "يجري اختبار مشغلات العمل المحفوظ: ${savedTitle.title}"
+                                } else {
+                                    scanMessage = "لا يوجد عمل محفوظ برابط صفحة صالح لهذا الموقع حتى الآن."
+                                }
+                            }
+                        }
+                    },
                     onScan = {
                         if (scanningSourceId == null) {
                             scanningSourceId = source.id
@@ -254,6 +268,7 @@ private fun SourceCard(
     onEnabledChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onProbe: () -> Unit,
     onScan: () -> Unit
 ) {
     Card(
@@ -307,6 +322,7 @@ private fun SourceCard(
             ) {
                 TextButton(onClick = onEdit) { Text("تعديل") }
                 TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFB3261E)) }
+                TextButton(onClick = onProbe, enabled = source.isEnabled && !isScanning) { Text("اختبار مشغلات") }
                 TextButton(
                     onClick = onScan,
                     enabled = source.isEnabled && !isScanning
