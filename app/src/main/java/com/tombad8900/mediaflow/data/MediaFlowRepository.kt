@@ -100,6 +100,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                 scanner.scan(source.url)
             }
             logDiagnostic("INFO", "SCAN", "انتهى جمع صفحات الموقع", "pagesVisited=${result.pagesVisited}; linksFound=${result.linksFound}; linksQueued=${result.linksQueued}; pagesSkipped=${result.pagesSkipped}; discovered=${result.discovered.size}")
+            result.pageDiagnostics.forEachIndexed { index, detail ->
+                logDiagnostic("WARNING", "SCAN_PAGE", "تفاصيل صفحة الفحص #${index + 1}", detail)
+            }
 
             database.withTransaction {
                 result.discovered.forEach { item ->
