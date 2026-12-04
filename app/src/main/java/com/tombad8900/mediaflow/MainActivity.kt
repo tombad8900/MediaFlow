@@ -3,19 +3,76 @@ package com.tombad8900.mediaflow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+private val MediaFlowNavy = Color(0xFF142536)
+private val MediaFlowTeal = Color(0xFF087F83)
+private val MediaFlowBackground = Color(0xFFF3F5F7)
+private val MediaFlowMuted = Color(0xFF687887)
+
+private val MediaFlowColorScheme = lightColorScheme(
+    primary = MediaFlowTeal,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD8EEEE),
+    onPrimaryContainer = Color(0xFF10494B),
+    secondary = MediaFlowNavy,
+    onSecondary = Color.White,
+    background = MediaFlowBackground,
+    onBackground = MediaFlowNavy,
+    surface = Color.White,
+    onSurface = MediaFlowNavy,
+    surfaceVariant = Color(0xFFE8EDF1),
+    onSurfaceVariant = MediaFlowMuted
+)
+
+private enum class MainDestination(val title: String) {
+    Library("المكتبة"),
+    Sources("المواقع"),
+    Settings("الإعدادات")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,23 +86,265 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MediaFlowApp() {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        MaterialTheme {
-            Surface(modifier = Modifier.fillMaxSize()) {
+        MaterialTheme(colorScheme = MediaFlowColorScheme) {
+            var destination by rememberSaveable { mutableStateOf(MainDestination.Library.name) }
+            val selectedDestination = MainDestination.valueOf(destination)
+
+            Scaffold(
+                containerColor = MediaFlowBackground,
+                bottomBar = {
+                    NavigationBar(containerColor = Color.White) {
+                        MainDestination.entries.forEach { item ->
+                            NavigationBarItem(
+                                selected = selectedDestination == item,
+                                onClick = { destination = item.name },
+                                icon = {},
+                                label = { Text(item.title) }
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
                 Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    Text(
-                        text = "MediaFlow",
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                    Text(
-                        text = "مكتبتك الموحدة للأعمال والمشغلات",
-                        fontSize = 16.sp
-                    )
+                    MediaFlowHeader()
+                    when (selectedDestination) {
+                        MainDestination.Library -> LibraryScreen(
+                            onOpenSources = { destination = MainDestination.Sources.name }
+                        )
+                        MainDestination.Sources -> SourcesScreen()
+                        MainDestination.Settings -> SettingsScreen()
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MediaFlowHeader() {
+    Surface(color = Color.White, shadowElevation = 1.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
+        ) {
+            Text(
+                text = "Media",
+                color = MediaFlowNavy,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.7).sp
+            )
+            Text(
+                text = "Flow",
+                color = MediaFlowTeal,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.7).sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(onOpenSources: () -> Unit) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf("الكل") }
+    val filters = listOf("الكل", "أفلام", "مسلسلات")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 20.dp)
+    ) {
+        Text(
+            text = "مكتبتك",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MediaFlowNavy
+        )
+        Spacer(Modifier.height(14.dp))
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            placeholder = { Text("ابحث عن فيلم أو مسلسل") },
+            label = { Text("بحث") }
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filters.forEach { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { selectedFilter = filter },
+                    label = { Text(filter) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        EmptyLibraryCard(onOpenSources = onOpenSources)
+    }
+}
+
+@Composable
+private fun EmptyLibraryCard(onOpenSources: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .background(Color(0xFFD8EEEE), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "MF",
+                    color = MediaFlowTeal,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = "لا توجد أعمال في مكتبتك بعد",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MediaFlowNavy,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "أضف موقعًا لتبدأ في اكتشاف الأفلام والمسلسلات المتاحة عليه.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MediaFlowMuted,
+                textAlign = TextAlign.Center,
+                lineHeight = 22.sp
+            )
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = onOpenSources,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("إدارة المواقع")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcesScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+        Text(
+            text = "مواقعك",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MediaFlowNavy
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "أدر المواقع التي تريد من MediaFlow فحصها وجمع الأعمال المتاحة منها.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MediaFlowMuted,
+            lineHeight = 22.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "لم تتم إضافة مواقع",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "ستظهر المواقع التي تضيفها هنا مع حالة الفحص وآخر تحديث.",
+                    color = MediaFlowMuted,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "إضافة المواقع وربطها بالفحص ستُفعّل في خطوة إدارة المصادر.",
+                    color = MediaFlowTeal,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+        Text(
+            text = "الإعدادات",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MediaFlowNavy
+        )
+        Spacer(Modifier.height(16.dp))
+        SettingsRow("الفحص التلقائي", "جدولة فحص المواقع وإدارة توقيته")
+        SettingsRow("المتصفح والمشاهدة", "خيارات فتح صفحات المشغلات وتشغيل الوسائط")
+        SettingsRow("حجب الإعلانات", "إعدادات التصفية واستثناء المواقع")
+        SettingsRow("النسخ الاحتياطي", "حفظ المكتبة المحلية واستعادتها")
+    }
+}
+
+@Composable
+private fun SettingsRow(title: String, description: String) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = MediaFlowNavy)
+            Spacer(Modifier.height(4.dp))
+            Text(description, color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
