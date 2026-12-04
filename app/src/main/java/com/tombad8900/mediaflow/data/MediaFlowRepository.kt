@@ -1,18 +1,21 @@
 package com.tombad8900.mediaflow.data
 
 import androidx.room.withTransaction
+import com.tombad8900.mediaflow.data.dao.DiagnosticEventDao
 import com.tombad8900.mediaflow.data.dao.EpisodeDao
 import com.tombad8900.mediaflow.data.dao.MediaPlayerDao
 import com.tombad8900.mediaflow.data.dao.MediaTitleDao
 import com.tombad8900.mediaflow.data.dao.ScanHistoryDao
 import com.tombad8900.mediaflow.data.dao.SourceTitleDao
 import com.tombad8900.mediaflow.data.dao.WebsiteSourceDao
+import com.tombad8900.mediaflow.data.entity.DiagnosticEventEntity
 import com.tombad8900.mediaflow.data.entity.EpisodeEntity
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.data.entity.ScanHistoryEntity
 import com.tombad8900.mediaflow.data.entity.SourceTitleCrossRef
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
+import com.tombad8900.mediaflow.diagnostics.DiagnosticLogger
 import com.tombad8900.mediaflow.scanner.StaticWebsiteScanner
 import com.tombad8900.mediaflow.scanner.WebsiteScanResult
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,18 @@ import kotlinx.coroutines.withContext
  */
 class MediaFlowRepository(private val database: MediaFlowDatabase) {
     private val sourceDao: WebsiteSourceDao = database.websiteSourceDao()
+    private val diagnosticDao: DiagnosticEventDao = database.diagnosticEventDao()
+    private val diagnosticLogger = DiagnosticLogger(diagnosticDao)
+
+    fun observeDiagnostics(): Flow<List<DiagnosticEventEntity>> = diagnosticDao.observeRecent()
+
+    suspend fun logDiagnostic(level: String, category: String, event: String, details: String? = null) {
+        runCatching { diagnosticLogger.log(level, category, event, details) }
+    }
+
+    suspend fun deleteDiagnostic(eventId: Long) = diagnosticDao.deleteById(eventId)
+
+    suspend fun clearDiagnostics() = diagnosticDao.deleteAll()
 
     val titles: MediaTitleDao = database.mediaTitleDao()
     val episodes: EpisodeDao = database.episodeDao()
@@ -62,6 +77,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             ?: throw IllegalArgumentException("الموقع غير موجود.")
         if (!source.isEnabled) throw IllegalStateException("فعّل الموقع قبل بدء الفحص.")
 
+        logDiagnostic("INFO", "SCAN", "بدأ فحص الموقع", "sourceId=$sourceId; name=${source.name}; url=${source.url}")
         val startedAt = System.currentTimeMillis()
         val historyId = scanHistory.insert(
             ScanHistoryEntity(
@@ -73,9 +89,11 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         sourceDao.updateScanState(sourceId, startedAt, "running", null)
 
         try {
+            logDiagnostic("INFO", "SCAN", "بدء طلب الصفحة الرئيسية", "url=${source.url}")
             val result = withContext(Dispatchers.IO) {
                 scanner.scan(source.url)
             }
+            logDiagnostic("INFO", "SCAN", "انتهى جمع صفحات الموقع", "pagesVisited=${result.pagesVisited}; linksFound=${result.linksFound}; linksQueued=${result.linksQueued}; pagesSkipped=${result.pagesSkipped}; discovered=${result.discovered.size}")
 
             database.withTransaction {
                 result.discovered.forEach { item ->
@@ -98,6 +116,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                 }
             }
 
+            logDiagnostic("SUCCESS", "DATABASE", "اكتمل حفظ نتائج الفحص", "sourceId=$sourceId; savedTitles=${result.discovered.size}")
             val status = if (result.pagesSkipped > 0) "partial" else "success"
             val finishedAt = System.currentTimeMillis()
             scanHistory.finish(
@@ -113,10 +132,12 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                 status,
                 if (result.pagesSkipped > 0) "تعذر فحص بعض الصفحات أو تم تجاوزها." else null
             )
+            logDiagnostic(if (status == "success") "SUCCESS" else "WARNING", "SCAN", "اكتملت عملية الفحص", "status=$status; pages=${result.pagesVisited}; linksFound=${result.linksFound}; linksQueued=${result.linksQueued}; skipped=${result.pagesSkipped}; discovered=${result.discovered.size}")
             return result
         } catch (error: Exception) {
             val finishedAt = System.currentTimeMillis()
             val message = error.message?.take(500) ?: "حدث خطأ غير معروف أثناء الفحص."
+            logDiagnostic("ERROR", "SCAN", "فشلت عملية الفحص", "sourceId=$sourceId; exception=${error::class.java.name}; message=$message")
             scanHistory.finish(historyId, finishedAt, "failed", 0, message)
             sourceDao.updateScanState(sourceId, finishedAt, "failed", message)
             throw error
