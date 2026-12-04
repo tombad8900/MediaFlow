@@ -465,3 +465,20 @@ Resolve these through repository inspection, compatibility checks, and working p
 - Do not mark a task complete without evidence.
 - Record failed approaches and their reasons.
 - Keep the master plan updated when an approved decision changes.
+
+
+## 22. Central Diagnostics and Local Event Logs
+
+MediaFlow includes a shared local diagnostic timeline accessible from Settings.
+
+Requirements:
+- Record timestamped application events with severity, subsystem/category, event name, and relevant non-sensitive details.
+- Use one central logging service across scanning, source management, browser, ad filtering, playback, database, backup, and background work.
+- Record operation start, meaningful stages, completion, warnings, failures, and exception type/message where safe.
+- Keep diagnostics separate from user-facing scan history.
+- Allow viewing event details, copying one event or the full log, exporting a text file, deleting individual events, and clearing all events.
+- Store events locally in Room; no diagnostic upload or cloud reporting.
+- Redact passwords, tokens, cookies, authorization values, API keys, and sensitive URL query parameters before persistence.
+- Bound event size and retained history to prevent unbounded database growth.
+- Preserve existing user data through explicit Room migrations when adding diagnostic storage.
+- Do not claim complete subsystem coverage until each subsystem has been instrumented and verified.
