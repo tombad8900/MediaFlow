@@ -31,11 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tombad8900.mediaflow.data.MediaFlowRepository
+import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
+import com.tombad8900.mediaflow.ui.player.PlayerProbeDialog
 import java.net.URI
 import kotlinx.coroutines.launch
 
@@ -52,6 +55,9 @@ fun SourcesScreen(repository: MediaFlowRepository) {
     var deletingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
     var scanningSourceId by remember { mutableStateOf<Long?>(null) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
+    var probingTitle by remember { mutableStateOf<MediaTitleEntity?>(null) }
+    var probingSourceId by remember { mutableStateOf<Long?>(null) }
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -134,7 +140,16 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                             scope.launch {
                                 try {
                                     val result = repository.scanSource(source.id)
-                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وفُحصت ${result.pagesVisited} صفحة، وعُثر على ${result.linksFound} رابط، وأُضيف ${result.linksQueued} رابطًا لقائمة الفحص، وتُجاوز ${result.pagesSkipped} صفحة."
+                                    val firstTitle = result.discovered.firstOrNull()?.pageUrl
+                                        ?.let { repository.titles.findByPageUrl(it) }
+                                        ?: repository.findFirstTitleForSource(source.id)
+                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا. يبدأ الآن اختبار المشغلات تلقائيًا لعمل واحد."
+                                    if (firstTitle?.pageUrl != null) {
+                                        probingSourceId = source.id
+                                        probingTitle = firstTitle
+                                    } else {
+                                        scanMessage = "انتهى الفحص، لكن لا يوجد عمل محفوظ برابط صفحة صالح لاختبار مشغلاته."
+                                    }
                                 } catch (error: Exception) {
                                     scanMessage = "تعذر فحص ${source.name}: ${error.message ?: "خطأ في الاتصال أو الصفحة"}"
                                 } finally {
@@ -161,6 +176,41 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                 val record = source?.copy(name = name, url = url)
                     ?: WebsiteSourceEntity(name = name, url = url)
                 repository.saveSource(record)
+            }
+        )
+    }
+
+    val titleForProbe = probingTitle
+    val sourceIdForProbe = probingSourceId
+    if (titleForProbe != null && sourceIdForProbe != null) {
+        PlayerProbeDialog(
+            title = titleForProbe,
+            onFinished = { candidates ->
+                scope.launch {
+                    try {
+                        val fileName = repository.savePlayerCandidates(
+                            context = context,
+                            sourceId = sourceIdForProbe,
+                            titlePageUrl = titleForProbe.pageUrl.orEmpty(),
+                            candidates = candidates
+                        )
+                        val savedCount = repository.players.findForTitle(titleForProbe.id).size
+                        scanMessage = if (savedCount > 0) {
+                            "اختبار ${titleForProbe.title}: حُفظ $savedCount مرجع مشغل، وتم إنشاء ملف $fileName داخل ملفات التطبيق."
+                        } else {
+                            "اختبار ${titleForProbe.title}: لم يُعثر على رابط مشغل قابل للحفظ. تم إنشاء ملف العمل $fileName ببياناته الحالية."
+                        }
+                    } catch (error: Exception) {
+                        scanMessage = "تعذر حفظ نتيجة اختبار المشغلات: ${error.message ?: "خطأ غير معروف"}"
+                    } finally {
+                        probingTitle = null
+                        probingSourceId = null
+                    }
+                }
+            },
+            onClose = {
+                probingTitle = null
+                probingSourceId = null
             }
         )
     }
