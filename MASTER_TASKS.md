@@ -28,15 +28,14 @@
 
 ## Active task
 
-### Task: Establish the Room local data layer
-- Status: جاري
-- Requirement: Create a local Room database foundation for website sources, media titles, episodes, source-title relationships, player entries, and scan history. Keep source deletion from removing titles still referenced by another source.
-- Done: Added KSP plugin 2.3.12; Room 2.8.5 runtime/compiler dependencies; six Room entities with foreign keys and indices; DAOs with Flow queries and CRUD operations; source deletion transaction that removes orphaned titles only; Room database singleton; repository boundary. Commits: `fae5809570b1e6d42050f963a031917a0e5041e5`, `3812c45e82c01efb426096a615bb698a35bc59aa`, `4cec29daf42bf493c36004e85c2ff760fc157292`, `cc9846fd844fdd07abff01ea111b181e864745f7`, `e0690230fb59bc52f5b5f75228d0a67d9bed24ce`, `8198318b9646c2ecfadae958c50147b5c448f2dd`.
-- Remaining: Connect the Sources screen to the Room repository and implement real source CRUD (add, edit, enable/disable, delete). Then perform one consolidated build and test the actual source-management behavior on the phone.
-- Verification: User pulled the Room changes and reported `BUILD SUCCESSFUL in 10m 35s` using `./gradlew assembleDebug --no-daemon --max-workers=1`. This confirms compilation only; Room persistence and DAO behavior have not yet been exercised on-device. No APK installation was requested or needed for this backend-only verification.
-- Failures: None in the Room compilation.
-- New information: Official Android documentation lists Room 2.8.5 as stable and recommends KSP for Kotlin projects. The KSP plugin was added without changing the existing Android, Kotlin, Compose, SDK, or Gradle wrapper versions.
-- Lessons: The updated Compose interface and initial Room layer compile on the user's device. A build took 10m 35s, so avoid building after each backend edit. Batch related backend/UI integration work and build only at a meaningful on-device verification milestone. Use `./gradlew assembleDebug --no-daemon --max-workers=1`.
+### Task: Room-backed website source management
+- Status: جاري — implementation committed; build and device behavior pending
+- Requirement: Connect the Sources screen to Room and support adding, editing, enabling/disabling, and deleting multiple website sources. Validate source names and HTTP/HTTPS URLs, prevent duplicate URLs, and preserve titles that are still linked to another source.
+- Done: Added DAO lookup by URL; added repository methods to observe, save, enable/disable, and delete sources; replaced the placeholder Sources screen with a Room-backed Arabic RTL management screen. Added URL validation, duplicate handling, edit dialog, enable switch, and delete confirmation. Commits: `bec57658df472f4d6773f3e0df243b4016401cca`, `cc703434feb57a3b911392f04fd5ace46a9e22c3`, `8fef5cb29a7bdd4b4045e3f6bb852bce1172a8d0`, `ac83e6463ae2da77ed0e5f9c9b71148ad7bccb15`.
+- Remaining: Pull the latest changes, run one consolidated debug build, then install and verify add/edit/enable-disable/delete and persistence on the phone. Do not build between individual backend edits.
+- Verification: GitHub commits completed. No new build or runtime test has been run for this source-management implementation yet.
+- Failures: None reported.
+- Lessons: Keep source operations behind the repository; the UI observes Room through Flow. Deletion uses the existing transaction that preserves titles referenced by other sources.
 - Complete: No.
 
 ## Project rules and scope
@@ -56,4 +55,5 @@
 - 2026-12-04: Committed the initial Android/Compose scaffold and generated Gradle Wrapper scripts/JAR in the Termux working copy.
 - 2026-12-04: Initial debug build succeeded after reducing Gradle heap to 768 MB and using one worker; user installed and opened the APK.
 - 2026-12-04: Committed the library-first Arabic Compose UI; user pulled it, built successfully in 1m 29s, installed it, and approved the appearance.
-- 2026-12-04: Added the initial Room persistence layer on GitHub; user pulled it and confirmed `BUILD SUCCESSFUL in 10m 35s`. Compilation is verified; runtime database behavior and Sources-screen integration remain pending.
+- 2026-12-04: Added the initial Room persistence layer on GitHub; user pulled it and confirmed `BUILD SUCCESSFUL in 10m 35s`. Compilation is verified; runtime database behavior remains pending.
+- 2026-12-04: Implemented Room-backed website source management on GitHub: source lookup/save/update/enable/disable/delete, URL validation, duplicate prevention, and Arabic source list/editor/delete confirmation. Build and phone behavior verification are pending.
