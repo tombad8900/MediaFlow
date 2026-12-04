@@ -172,7 +172,7 @@ private const val EXTRACT_SCRIPT = """
     } catch (_) {}
   });
   performance.getEntriesByType('resource').forEach((entry) => {
-    if (/\\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name)) add(entry.name, 'media');
+    if (/\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name)) add(entry.name, 'media');
   });
   return JSON.stringify(found);
 })()
