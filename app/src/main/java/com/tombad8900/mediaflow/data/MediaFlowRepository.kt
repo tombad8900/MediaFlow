@@ -113,19 +113,21 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         val sourceLinks = sourceTitles.findSourcesForTitle(title.id)
         val sourceNames = sourceLinks.mapNotNull { sourceDao.findById(it.sourceId)?.name }
         val titlePlayers = players.findForTitle(title.id)
-        val file = TitleFileExporter(context.filesDir).write(
-            title = title,
-            sourceNames = sourceNames,
-            episodes = episodes.findForTitle(title.id),
-            players = titlePlayers
-        )
+        val fileName = withContext(Dispatchers.IO) {
+            TitleFileExporter(context.filesDir).write(
+                title = title,
+                sourceNames = sourceNames,
+                episodes = episodes.findForTitle(title.id),
+                players = titlePlayers
+            ).name
+        }
         logDiagnostic(
             "SUCCESS",
             "PLAYER",
             "اكتمل فحص مشغلات عمل واحد",
-            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=${file.name}"
+            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=$fileName"
         )
-        return file.name
+        return fileName
     }
 
     private fun hasSensitiveQuery(value: String): Boolean {
