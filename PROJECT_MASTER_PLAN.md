@@ -475,6 +475,7 @@ Requirements:
 - Record timestamped application events with severity, subsystem/category, event name, and relevant non-sensitive details.
 - Use one central logging service across scanning, source management, browser, ad filtering, playback, database, backup, and background work.
 - Record operation start, meaningful stages, completion, warnings, failures, and exception type/message where safe.
+- For every scanned page, capture the HTTP status, response content type, final host/path after redirects, discovered anchor count, metadata extraction count, and a specific reason when the page is skipped (non-success HTTP, missing body, non-HTML response, size limit, off-site redirect, or exception). Do not log credentials, cookies, or sensitive query values.
 - Keep diagnostics separate from user-facing scan history.
 - Allow viewing event details, copying one event or the full log, exporting a text file, deleting individual events, and clearing all events.
 - Store events locally in Room; no diagnostic upload or cloud reporting.
