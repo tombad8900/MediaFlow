@@ -18,6 +18,7 @@ import com.tombad8900.mediaflow.data.entity.SourceTitleCrossRef
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
 import com.tombad8900.mediaflow.diagnostics.DiagnosticLogger
 import com.tombad8900.mediaflow.scanner.PlayerCandidate
+import com.tombad8900.mediaflow.scanner.PlayerExtractionEngine
 import com.tombad8900.mediaflow.scanner.StaticWebsiteScanner
 import com.tombad8900.mediaflow.scanner.WebsiteScanResult
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +66,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             val links = sourceTitles.findSourcesForTitle(title.id)
             val names = links.mapNotNull { sourceDao.findById(it.sourceId)?.name }
             withContext(Dispatchers.IO) {
-                TitleFileExporter(context.filesDir).write(
+                PublicTitleExporter(context).write(
                     title = title,
                     sourceNames = names,
                     episodes = episodes.findForTitle(title.id),
@@ -74,7 +75,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             }
             exported++
         }
-        logDiagnostic("SUCCESS", "TITLE_FILES", "تم إنشاء أو تحديث ملفات الأعمال", "files=$exported")
+        logDiagnostic("SUCCESS", "TITLE_FILES", "تم إنشاء أو تحديث ملفات الأعمال", "files=$exported; folder=Download/MediaFlow")
         return exported
     }
 
@@ -113,22 +114,78 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         val sourceLinks = sourceTitles.findSourcesForTitle(title.id)
         val sourceNames = sourceLinks.mapNotNull { sourceDao.findById(it.sourceId)?.name }
         val titlePlayers = players.findForTitle(title.id)
-        val fileName = withContext(Dispatchers.IO) {
-            TitleFileExporter(context.filesDir).write(
+        val exported = withContext(Dispatchers.IO) {
+            PublicTitleExporter(context).write(
                 title = title,
                 sourceNames = sourceNames,
                 episodes = episodes.findForTitle(title.id),
                 players = titlePlayers
-            ).name
+            )
         }
         logDiagnostic(
             "SUCCESS",
             "PLAYER",
             "اكتمل فحص مشغلات عمل واحد",
-            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=$fileName"
+            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
         )
-        return fileName
+        return exported.displayPath
     }
+
+    /** Per-title extraction metrics for the acceptance log line. */
+    data class TitleExtractionSummary(
+        val titleId: Long,
+        val titleName: String,
+        val candidates: Int,
+        val savedPlayers: Int,
+        val durationSec: Double,
+        val filePath: String?,
+        val method: String
+    )
+
+    /**
+     * Runs the headless engine for one saved title, persists the players,
+     * refreshes the public JSON file and records the acceptance log line
+     * (titleId, candidates, savedPlayers, durationSec, method, file path).
+     */
+    suspend fun extractPlayersForTitle(
+        context: Context,
+        engine: PlayerExtractionEngine,
+        title: MediaTitleEntity,
+        sourceId: Long
+    ): TitleExtractionSummary {
+        val startedAt = System.currentTimeMillis()
+        val result = engine.extractPlayers(title.pageUrl.orEmpty())
+        val filePath = savePlayerCandidates(
+            context = context,
+            sourceId = sourceId,
+            titlePageUrl = title.pageUrl.orEmpty(),
+            candidates = result.candidates
+        )
+        val savedPlayers = players.findForTitle(title.id).size
+        val durationSec = (System.currentTimeMillis() - startedAt) / 1000.0
+        logDiagnostic(
+            if (result.candidates.isEmpty()) "WARNING" else "SUCCESS",
+            "PLAYER_EXTRACT",
+            "سطر قبول استخراج عمل",
+            "titleId=${title.id}; candidates=${result.candidates.size}; savedPlayers=$savedPlayers; " +
+                "durationSec=${"%.1f".format(durationSec)}; method=${result.method}; " +
+                "file=${filePath ?: "none"}; ${result.detail}"
+        )
+        return TitleExtractionSummary(
+            titleId = title.id,
+            titleName = title.title,
+            candidates = result.candidates.size,
+            savedPlayers = savedPlayers,
+            durationSec = durationSec,
+            filePath = filePath,
+            method = result.method
+        )
+    }
+
+    suspend fun titlesWithPageUrl(): List<MediaTitleEntity> = titles.findAllWithPageUrl()
+
+    suspend fun firstSourceIdForTitle(titleId: Long): Long? =
+        sourceTitles.findSourcesForTitle(titleId).firstOrNull()?.sourceId
 
     private fun hasSensitiveQuery(value: String): Boolean {
         val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires", "expires_at", "hdnea", "policy", "key-pair-id", "auth_key", "verify")

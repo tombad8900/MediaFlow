@@ -1,5 +1,10 @@
 package com.tombad8900.mediaflow.ui.sources
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,10 +40,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.tombad8900.mediaflow.data.MediaFlowRepository
-import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
+import com.tombad8900.mediaflow.data.PlayerBatchController
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
-import com.tombad8900.mediaflow.ui.player.PlayerProbeDialog
+import com.tombad8900.mediaflow.scanner.PlayerExtractionEngine
 import java.net.URI
 import kotlinx.coroutines.launch
 
@@ -49,15 +55,69 @@ private val Muted = Color(0xFF687887)
 @Composable
 fun SourcesScreen(repository: MediaFlowRepository) {
     val sources by repository.observeSources().collectAsState(initial = emptyList())
+    val batchState by PlayerBatchController.state.collectAsState()
     val scope = rememberCoroutineScope()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
     var deletingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
     var scanningSourceId by remember { mutableStateOf<Long?>(null) }
+    var probing by remember { mutableStateOf(false) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
-    var probingTitle by remember { mutableStateOf<MediaTitleEntity?>(null) }
-    var probingSourceId by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
+    val engine = remember { PlayerExtractionEngine(context.applicationContext) }
+
+    fun probeOneTitle(sourceId: Long, automatic: Boolean) {
+        if (probing) return
+        scope.launch {
+            probing = true
+            try {
+                val savedTitle = repository.findFirstTitleForSource(sourceId)
+                if (savedTitle?.pageUrl == null) {
+                    scanMessage = "لا يوجد عمل محفوظ برابط صفحة صالح لهذا الموقع حتى الآن."
+                    return@launch
+                }
+                scanMessage = "يجري استخراج مشغلات «${savedTitle.title}» في الخلفية بدون أي نافذة..."
+                val summary = repository.extractPlayersForTitle(
+                    context = context,
+                    engine = engine,
+                    title = savedTitle,
+                    sourceId = sourceId
+                )
+                scanMessage = if (summary.candidates > 0) {
+                    "استخراج «${summary.titleName}»: عُثر على ${summary.candidates} مرجع مشغل (المحفوظ ${summary.savedPlayers}) خلال ${"%.1f".format(summary.durationSec)} ثانية بالطريقة ${summary.method}. الملف: ${summary.filePath}"
+                } else {
+                    "استخراج «${summary.titleName}»: لم يُعثر على مرجع مشغل (${summary.method}). الملف: ${summary.filePath}"
+                }
+            } catch (error: Exception) {
+                scanMessage = "تعذر استخراج المشغلات: ${error.message ?: "خطأ غير معروف"}"
+            } finally {
+                probing = false
+            }
+        }
+    }
+
+    fun startBatch() {
+        scanMessage = "بدأ استخراج مشغلات كل الأعمال المحفوظة في الخلفية."
+        PlayerBatchController.start(context, repository)
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startBatch()
+        else scanMessage = "بدون إذن التخزين ستُحفظ الملفات في مساحة التطبيق فقط."
+    }
+
+    fun requestBatchStart() {
+        val needsLegacyPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+        if (needsLegacyPermission) {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            startBatch()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -85,6 +145,16 @@ fun SourcesScreen(repository: MediaFlowRepository) {
         ) {
             Text("إضافة موقع")
         }
+
+        Spacer(Modifier.height(12.dp))
+        BatchCard(
+            state = batchState,
+            onStart = { if (!probing && scanningSourceId == null) requestBatchStart() },
+            onPause = { PlayerBatchController.pause() },
+            onResume = { PlayerBatchController.resume() },
+            onCancel = { PlayerBatchController.cancel() }
+        )
+
         scanMessage?.let {
             Spacer(Modifier.height(10.dp))
             Text(it, color = Teal, style = MaterialTheme.typography.bodyMedium)
@@ -98,7 +168,9 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -134,21 +206,12 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                     onEdit = { editingSource = source },
                     onDelete = { deletingSource = source },
                     onProbe = {
-                        if (probingTitle == null && scanningSourceId == null) {
-                            scope.launch {
-                                val savedTitle = repository.findFirstTitleForSource(source.id)
-                                if (savedTitle?.pageUrl != null) {
-                                    probingSourceId = source.id
-                                    probingTitle = savedTitle
-                                    scanMessage = "يجري اختبار مشغلات العمل المحفوظ: ${savedTitle.title}"
-                                } else {
-                                    scanMessage = "لا يوجد عمل محفوظ برابط صفحة صالح لهذا الموقع حتى الآن."
-                                }
-                            }
+                        if (!probing && scanningSourceId == null && !batchState.running) {
+                            probeOneTitle(source.id, automatic = false)
                         }
                     },
                     onScan = {
-                        if (scanningSourceId == null) {
+                        if (scanningSourceId == null && !batchState.running) {
                             scanningSourceId = source.id
                             scanMessage = "جارٍ فحص ${source.name}..."
                             scope.launch {
@@ -158,19 +221,11 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                                         context = context,
                                         pageUrls = result.discovered.map { it.pageUrl }
                                     )
-                                    val firstTitle = result.discovered.firstOrNull()?.pageUrl
-                                        ?.let { repository.titles.findByPageUrl(it) }
-                                        ?: repository.findFirstTitleForSource(source.id)
-                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وتم إنشاء أو تحديث $exportedFiles ملفًا مستقلًا. يبدأ الآن اختبار المشغلات تلقائيًا لعمل واحد."
-                                    if (firstTitle?.pageUrl != null) {
-                                        probingSourceId = source.id
-                                        probingTitle = firstTitle
-                                    } else {
-                                        scanMessage = "انتهى الفحص، لكن لا يوجد عمل محفوظ برابط صفحة صالح لاختبار مشغلاته."
-                                    }
+                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وتم إنشاء أو تحديث $exportedFiles ملفًا في Downloads/MediaFlow. يبدأ الآن استخراج مشغلات عمل واحد تلقائيًا."
+                                    scanningSourceId = null
+                                    probeOneTitle(source.id, automatic = true)
                                 } catch (error: Exception) {
                                     scanMessage = "تعذر فحص ${source.name}: ${error.message ?: "خطأ في الاتصال أو الصفحة"}"
-                                } finally {
                                     scanningSourceId = null
                                 }
                             }
@@ -194,41 +249,6 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                 val record = source?.copy(name = name, url = url)
                     ?: WebsiteSourceEntity(name = name, url = url)
                 repository.saveSource(record)
-            }
-        )
-    }
-
-    val titleForProbe = probingTitle
-    val sourceIdForProbe = probingSourceId
-    if (titleForProbe != null && sourceIdForProbe != null) {
-        PlayerProbeDialog(
-            title = titleForProbe,
-            onFinished = { candidates ->
-                scope.launch {
-                    try {
-                        val fileName = repository.savePlayerCandidates(
-                            context = context,
-                            sourceId = sourceIdForProbe,
-                            titlePageUrl = titleForProbe.pageUrl.orEmpty(),
-                            candidates = candidates
-                        )
-                        val savedCount = repository.players.findForTitle(titleForProbe.id).size
-                        scanMessage = if (candidates.isNotEmpty()) {
-                            "اختبار ${titleForProbe.title}: عُثر على ${candidates.size} مرجع مشغل، وأصبح عدد سجلاته المحفوظة $savedCount. ملف العمل: $fileName."
-                        } else {
-                            "اختبار ${titleForProbe.title}: لم يُعثر على رابط مشغل قابل للحفظ. تم إنشاء ملف العمل $fileName ببياناته الحالية."
-                        }
-                    } catch (error: Exception) {
-                        scanMessage = "تعذر حفظ نتيجة اختبار المشغلات: ${error.message ?: "خطأ غير معروف"}"
-                    } finally {
-                        probingTitle = null
-                        probingSourceId = null
-                    }
-                }
-            },
-            onClose = {
-                probingTitle = null
-                probingSourceId = null
             }
         )
     }
@@ -258,6 +278,74 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun BatchCard(
+    state: PlayerBatchController.BatchState,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("استخراج المشغلات التلقائي", fontWeight = FontWeight.Bold, color = Navy)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "يفحص كل الأعمال المحفوظة في الخلفية بدون فتح أي نافذة، ويحفظ ملف JSON لكل عمل في Downloads/MediaFlow.",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            when {
+                state.running -> {
+                    Text(
+                        "التقدم: ${state.processed} من ${state.total} • نجح ${state.succeeded} • فشل ${state.failed}" +
+                            if (state.paused) " (متوقف مؤقتًا)" else "",
+                        color = Teal,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    state.currentTitle?.let {
+                        Text("الحالي: $it", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.paused) {
+                            TextButton(onClick = onResume) { Text("استئناف") }
+                        } else {
+                            TextButton(onClick = onPause) { Text("إيقاف مؤقت") }
+                        }
+                        TextButton(onClick = onCancel) { Text("إلغاء", color = Color(0xFFB3261E)) }
+                    }
+                }
+                else -> {
+                    if (state.finished || state.cancelled || state.processed > 0) {
+                        Text(
+                            "آخر دفعة: عولج ${state.processed} من ${state.total} • نجح ${state.succeeded} • فشل ${state.failed}" +
+                                if (state.cancelled) " (أُلغيت)" else "",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        state.lastFile?.let {
+                            Text("آخر ملف: $it", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Button(
+                        onClick = onStart,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("استخراج مشغلات كل الأعمال")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -322,7 +410,7 @@ private fun SourceCard(
             ) {
                 TextButton(onClick = onEdit) { Text("تعديل") }
                 TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFB3261E)) }
-                TextButton(onClick = onProbe, enabled = source.isEnabled && !isScanning) { Text("اختبار مشغلات") }
+                TextButton(onClick = onProbe, enabled = source.isEnabled && !isScanning) { Text("استخراج مشغلات") }
                 TextButton(
                     onClick = onScan,
                     enabled = source.isEnabled && !isScanning

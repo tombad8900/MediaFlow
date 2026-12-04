@@ -5,18 +5,16 @@ import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
-/** Writes one versioned, independently readable JSON file per title. */
-class TitleFileExporter(private val filesDir: File) {
-    fun write(
+/** Builds the versioned, independently readable JSON document for one title. Pure logic, JVM-testable. */
+object TitleJsonBuilder {
+
+    fun build(
         title: MediaTitleEntity,
         sourceNames: List<String>,
         episodes: List<EpisodeEntity>,
         players: List<MediaPlayerEntity>
-    ): File {
+    ): String {
         val root = JSONObject()
             .put("schemaVersion", 1)
             .put("generatedAt", System.currentTimeMillis())
@@ -54,26 +52,10 @@ class TitleFileExporter(private val filesDir: File) {
         }
         root.put("episodes", episodeArray)
         root.put("players", playerArray)
-
-        val directory = File(filesDir, "title-files")
-        check(directory.exists() || directory.mkdirs()) { "تعذر إنشاء مجلد ملفات الأعمال." }
-        val target = File(directory, "title-${title.id}.json")
-        val temporary = File(directory, "title-${title.id}.json.tmp")
-        temporary.writeText(root.toString(2), Charsets.UTF_8)
-        try {
-            Files.move(
-                temporary.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING
-            )
-        } catch (_: Exception) {
-            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        return target
+        return root.toString(2)
     }
 
-    private fun safeUrl(value: String?): String? {
+    fun safeUrl(value: String?): String? {
         if (value.isNullOrBlank()) return null
         return runCatching {
             val uri = java.net.URI(value)
@@ -102,11 +84,9 @@ class TitleFileExporter(private val filesDir: File) {
             key.contains("auth") ||
             key.contains("session")
 
-    private companion object {
-        val sensitiveParameters = setOf(
-            "token", "access_token", "auth", "authorization", "key",
-            "signature", "sig", "jwt", "session", "password", "expires", "expires_at",
-            "hdnea", "policy", "key-pair-id", "auth_key", "verify"
-        )
-    }
+    private val sensitiveParameters = setOf(
+        "token", "access_token", "auth", "authorization", "key",
+        "signature", "sig", "jwt", "session", "password", "expires", "expires_at",
+        "hdnea", "policy", "key-pair-id", "auth_key", "verify"
+    )
 }

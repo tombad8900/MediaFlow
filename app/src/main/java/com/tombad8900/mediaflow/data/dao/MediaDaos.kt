@@ -69,6 +69,9 @@ interface MediaTitleDao {
     @Query("SELECT * FROM media_titles WHERE pageUrl = :pageUrl LIMIT 1")
     suspend fun findByPageUrl(pageUrl: String): MediaTitleEntity?
 
+    @Query("SELECT * FROM media_titles WHERE pageUrl IS NOT NULL ORDER BY updatedAt DESC")
+    suspend fun findAllWithPageUrl(): List<MediaTitleEntity>
+
     @Query("""
         SELECT mt.* FROM media_titles mt
         INNER JOIN source_titles st ON st.mediaTitleId = mt.id
