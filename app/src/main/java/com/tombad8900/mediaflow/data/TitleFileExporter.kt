@@ -6,6 +6,8 @@ import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Writes one versioned, independently readable JSON file per title. */
 class TitleFileExporter(private val filesDir: File) {
@@ -57,9 +59,15 @@ class TitleFileExporter(private val filesDir: File) {
         val target = File(directory, "title-${title.id}.json")
         val temporary = File(directory, "title-${title.id}.json.tmp")
         temporary.writeText(root.toString(2), Charsets.UTF_8)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            check(temporary.delete()) { "تعذر تنظيف ملف العمل المؤقت." }
+        try {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: Exception) {
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
         return target
     }
