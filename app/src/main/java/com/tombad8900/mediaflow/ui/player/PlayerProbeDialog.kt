@@ -119,7 +119,7 @@ fun PlayerProbeDialog(
                                                     complete()
                                                 }
                                             }
-                                        }, 2500L)
+                                        }, 5000L)
                                     }
                                 }
                                 view.loadUrl(title.pageUrl ?: "")
@@ -128,7 +128,7 @@ fun PlayerProbeDialog(
                                         status = "انتهت مهلة انتظار صفحة المشغل."
                                         complete()
                                     }
-                                }, 30000L)
+                                }, 45000L)
                             }
                         },
                         update = {}
@@ -183,6 +183,7 @@ private const val EXTRACT_SCRIPT = """
     const tag = element.tagName.toLowerCase();
     add(value, tag === 'video' || tag === 'source' ? 'media' : 'player_page');
   });
+  document.querySelectorAll('video').forEach((video) => add(video.currentSrc || video.src, 'media'));
   document.querySelectorAll('a[href]').forEach((anchor) => {
     try {
       const url = new URL(anchor.href, location.href);
@@ -190,7 +191,7 @@ private const val EXTRACT_SCRIPT = """
     } catch (_) {}
   });
   performance.getEntriesByType('resource').forEach((entry) => {
-    if (/\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name)) add(entry.name, 'media');
+    if (/\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name) || /(manifest|playlist|stream)/i.test(entry.name)) add(entry.name, 'media');
   });
   return JSON.stringify(found);
 })()
