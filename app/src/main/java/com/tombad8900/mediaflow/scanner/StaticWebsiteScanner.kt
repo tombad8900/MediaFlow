@@ -3,6 +3,7 @@ package com.tombad8900.mediaflow.scanner
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.ArrayDeque
@@ -89,7 +90,7 @@ class StaticWebsiteScanner(
                             if (host != rootHost && !host.endsWith(".$rootHost")) return@forEach
                             if (isExcluded(candidate)) return@forEach
                             val key = candidate.toString()
-                            if (queued.add(key) && !visited.contains(key)) {
+                            if (queued.size < maxPages * 8 && queued.add(key) && !visited.contains(key)) {
                                 queue.add(candidate to depth + 1)
                             }
                         }
@@ -135,4 +136,4 @@ class StaticWebsiteScanner(
 }
 
 private fun String.toHttpUrlOrNull(): HttpUrl? =
-    runCatching { okhttp3.HttpUrl.Companion.toHttpUrl(this) }.getOrNull()
+    runCatching { this.toHttpUrl() }.getOrNull()
