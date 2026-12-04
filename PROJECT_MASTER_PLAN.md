@@ -196,7 +196,7 @@ Requirements:
 
 Important limitation: no implementation can guarantee that every website will remain unaware of filtering or that all advertisements and tracking mechanisms will always be blocked. Do not bypass DRM, authentication, or access restrictions.
 
-Before implementing this subsystem, inspect the user's existing reference projects, especially CinemaStream-Native, and reuse only code whose behavior and compatibility have been verified.
+Implement and verify this subsystem within MediaFlow. Do not inspect or reuse code from other repositories unless the user explicitly authorizes that work.
 
 ## 10. Playback
 
@@ -329,7 +329,8 @@ Technical versions and dependency compatibility must be checked against the actu
 ### Phase 0 — Repository and specification
 - Create the independent GitHub repository.
 - Store the master plan and project instructions.
-- Inspect reference projects and record verified reusable findings.
+- Confirm the approved product scope and development rules.
+- Keep all development and inspection within the MediaFlow repository.
 
 ### Phase 1 — Android foundation
 - Verify Android SDK, Java, Gradle, and Kotlin compatibility.
