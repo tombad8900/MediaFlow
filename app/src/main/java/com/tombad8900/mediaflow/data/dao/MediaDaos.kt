@@ -22,6 +22,9 @@ interface WebsiteSourceDao {
     @Query("SELECT * FROM website_sources WHERE id = :sourceId LIMIT 1")
     suspend fun findById(sourceId: Long): WebsiteSourceEntity?
 
+    @Query("SELECT * FROM website_sources WHERE url = :url LIMIT 1")
+    suspend fun findByUrl(url: String): WebsiteSourceEntity?
+
     @Upsert
     suspend fun upsert(source: WebsiteSourceEntity): Long
 
