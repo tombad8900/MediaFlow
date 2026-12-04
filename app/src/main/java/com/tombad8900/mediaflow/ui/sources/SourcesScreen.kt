@@ -140,10 +140,14 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                             scope.launch {
                                 try {
                                     val result = repository.scanSource(source.id)
+                                    val exportedFiles = repository.exportTitleFiles(
+                                        context = context,
+                                        pageUrls = result.discovered.map { it.pageUrl }
+                                    )
                                     val firstTitle = result.discovered.firstOrNull()?.pageUrl
                                         ?.let { repository.titles.findByPageUrl(it) }
                                         ?: repository.findFirstTitleForSource(source.id)
-                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا. يبدأ الآن اختبار المشغلات تلقائيًا لعمل واحد."
+                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وتم إنشاء أو تحديث $exportedFiles ملفًا مستقلًا. يبدأ الآن اختبار المشغلات تلقائيًا لعمل واحد."
                                     if (firstTitle?.pageUrl != null) {
                                         probingSourceId = source.id
                                         probingTitle = firstTitle
