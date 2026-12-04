@@ -1,5 +1,6 @@
 package com.tombad8900.mediaflow.data
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.tombad8900.mediaflow.data.dao.DiagnosticEventDao
 import com.tombad8900.mediaflow.data.dao.EpisodeDao
@@ -16,6 +17,7 @@ import com.tombad8900.mediaflow.data.entity.ScanHistoryEntity
 import com.tombad8900.mediaflow.data.entity.SourceTitleCrossRef
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
 import com.tombad8900.mediaflow.diagnostics.DiagnosticLogger
+import com.tombad8900.mediaflow.scanner.PlayerCandidate
 import com.tombad8900.mediaflow.scanner.StaticWebsiteScanner
 import com.tombad8900.mediaflow.scanner.WebsiteScanResult
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,88 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     val scanHistory: ScanHistoryDao = database.scanHistoryDao()
 
     fun observeSources(): Flow<List<WebsiteSourceEntity>> = sourceDao.observeAll()
+
+    suspend fun findFirstTitleForSource(sourceId: Long): MediaTitleEntity? =
+        titles.findLatestForSource(sourceId)
+
+    /** Persist candidates for one saved title and regenerate its independent JSON file. */
+    suspend fun savePlayerCandidates(
+        context: Context,
+        sourceId: Long,
+        titlePageUrl: String,
+        candidates: List<PlayerCandidate>
+    ): String? {
+        val title = titles.findByPageUrl(titlePageUrl) ?: return null
+        if (sourceDao.findById(sourceId) == null) return null
+        var temporaryCount = 0
+        database.withTransaction {
+            candidates.distinctBy { "${it.kind}|${it.url}" }.forEach { candidate ->
+                val temporary = hasSensitiveQuery(candidate.url)
+                if (temporary) temporaryCount++
+                val safeCandidateUrl = redactSensitiveQuery(candidate.url)
+                val isMedia = candidate.kind == "media"
+                val playerPageUrl = if (isMedia) title.pageUrl ?: safeCandidateUrl else safeCandidateUrl
+                val mediaUrl = if (isMedia && !temporary) safeCandidateUrl else null
+                val existing = players.findDuplicate(sourceId, title.id, playerPageUrl, mediaUrl)
+                players.upsert(
+                    MediaPlayerEntity(
+                        id = existing?.id ?: 0,
+                        sourceId = sourceId,
+                        mediaTitleId = title.id,
+                        playerPageUrl = playerPageUrl,
+                        mediaUrl = mediaUrl,
+                        format = if (isMedia) mediaFormat(candidate.url) else "embedded"
+                    )
+                )
+            }
+        }
+
+        val sourceLinks = sourceTitles.findSourcesForTitle(title.id)
+        val sourceNames = sourceLinks.mapNotNull { sourceDao.findById(it.sourceId)?.name }
+        val titlePlayers = players.findForTitle(title.id)
+        val file = TitleFileExporter(context.filesDir).write(
+            title = title,
+            sourceNames = sourceNames,
+            episodes = episodes.findForTitle(title.id),
+            players = titlePlayers
+        )
+        logDiagnostic(
+            "SUCCESS",
+            "PLAYER",
+            "اكتمل فحص مشغلات عمل واحد",
+            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=${file.name}"
+        )
+        return file.name
+    }
+
+    private fun hasSensitiveQuery(value: String): Boolean {
+        val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires")
+        val query = value.substringAfter("?", "").substringBefore("#")
+        return query.split("&").any { part -> part.substringBefore("=").lowercase() in sensitive }
+    }
+
+    private fun redactSensitiveQuery(value: String): String {
+        val base = value.substringBefore("?").substringBefore("#")
+        val rawQuery = value.substringAfter("?", "").substringBefore("#")
+        if (rawQuery.isBlank()) return base
+        val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires")
+        val safeQuery = rawQuery.split("&").joinToString("&") { part ->
+            val key = part.substringBefore("=")
+            if (key.lowercase() in sensitive) "$key=REDACTED" else part
+        }
+        return "$base?$safeQuery"
+    }
+
+    private fun mediaFormat(value: String): String {
+        val path = value.substringBefore("?").substringBefore("#").lowercase()
+        return when {
+            path.endsWith(".m3u8") -> "hls"
+            path.endsWith(".mp4") || path.endsWith(".m4v") -> "mp4"
+            path.endsWith(".mpd") -> "dash"
+            path.endsWith(".webm") -> "webm"
+            else -> "unknown"
+        }
+    }
 
     /** Returns false when another source already uses the same URL. */
     suspend fun saveSource(source: WebsiteSourceEntity): Boolean {
