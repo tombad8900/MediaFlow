@@ -134,7 +134,7 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                             scope.launch {
                                 try {
                                     val result = repository.scanSource(source.id)
-                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وفُحصت ${result.pagesVisited} صفحة."
+                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وفُحصت ${result.pagesVisited} صفحة، وعُثر على ${result.linksFound} رابط، وأُضيف ${result.linksQueued} رابطًا لقائمة الفحص، وتُجاوز ${result.pagesSkipped} صفحة."
                                 } catch (error: Exception) {
                                     scanMessage = "تعذر فحص ${source.name}: ${error.message ?: "خطأ في الاتصال أو الصفحة"}"
                                 } finally {
