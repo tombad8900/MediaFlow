@@ -73,7 +73,7 @@ interface MediaTitleDao {
         SELECT mt.* FROM media_titles mt
         INNER JOIN source_titles st ON st.mediaTitleId = mt.id
         WHERE st.sourceId = :sourceId AND mt.pageUrl IS NOT NULL
-        ORDER BY mt.updatedAt DESC, mt.id DESC
+        ORDER BY CASE WHEN mt.contentType IN ('movie', 'episode') THEN 0 ELSE 1 END, mt.updatedAt DESC, mt.id DESC
         LIMIT 1
     """)
     suspend fun findLatestForSource(sourceId: Long): MediaTitleEntity?
