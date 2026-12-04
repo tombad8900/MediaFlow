@@ -50,6 +50,8 @@ fun SourcesScreen(repository: MediaFlowRepository) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
     var deletingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
+    var scanningSourceId by remember { mutableStateOf<Long?>(null) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -77,6 +79,10 @@ fun SourcesScreen(repository: MediaFlowRepository) {
         ) {
             Text("إضافة موقع")
         }
+        scanMessage?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, color = Teal, style = MaterialTheme.typography.bodyMedium)
+        }
         Spacer(Modifier.height(18.dp))
 
         if (sources.isEmpty()) {
@@ -86,9 +92,7 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -117,11 +121,28 @@ fun SourcesScreen(repository: MediaFlowRepository) {
             sources.forEach { source ->
                 SourceCard(
                     source = source,
+                    isScanning = scanningSourceId == source.id,
                     onEnabledChange = { enabled ->
                         scope.launch { repository.setSourceEnabled(source.id, enabled) }
                     },
                     onEdit = { editingSource = source },
-                    onDelete = { deletingSource = source }
+                    onDelete = { deletingSource = source },
+                    onScan = {
+                        if (scanningSourceId == null) {
+                            scanningSourceId = source.id
+                            scanMessage = "جارٍ فحص ${source.name}..."
+                            scope.launch {
+                                try {
+                                    val result = repository.scanSource(source.id)
+                                    scanMessage = "انتهى فحص ${source.name}: اكتُشف ${result.discovered.size} عملًا، وفُحصت ${result.pagesVisited} صفحة."
+                                } catch (error: Exception) {
+                                    scanMessage = "تعذر فحص ${source.name}: ${error.message ?: "خطأ في الاتصال أو الصفحة"}"
+                                } finally {
+                                    scanningSourceId = null
+                                }
+                            }
+                        }
+                    }
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -175,9 +196,11 @@ fun SourcesScreen(repository: MediaFlowRepository) {
 @Composable
 private fun SourceCard(
     source: WebsiteSourceEntity,
+    isScanning: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onScan: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -206,12 +229,34 @@ private fun SourceCard(
                 color = if (source.isEnabled) Teal else Muted,
                 style = MaterialTheme.typography.labelMedium
             )
+            source.lastScanStatus?.let { status ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = when (status) {
+                        "running" -> "الفحص جارٍ..."
+                        "success" -> "آخر فحص: اكتمل"
+                        "partial" -> "آخر فحص: اكتمل مع صفحات متجاوزة"
+                        "failed" -> "آخر فحص: تعذّر"
+                        else -> "حالة الفحص: $status"
+                    },
+                    color = if (status == "failed") Color(0xFFB3261E) else Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                source.lastScanError?.takeIf { status == "failed" }?.let {
+                    Text(it, color = Color(0xFFB3261E), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onEdit) { Text("تعديل") }
                 TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFB3261E)) }
+                TextButton(
+                    onClick = onScan,
+                    enabled = source.isEnabled && !isScanning
+                ) { Text(if (isScanning) "جارٍ الفحص..." else "فحص الآن") }
             }
         }
     }
@@ -271,11 +316,8 @@ private fun SourceEditorDialog(
                             saving = true
                             error = null
                             try {
-                                if (onSave(cleanName, cleanUrl)) {
-                                    onDismiss()
-                                } else {
-                                    error = "هذا الرابط مضاف بالفعل."
-                                }
+                                if (onSave(cleanName, cleanUrl)) onDismiss()
+                                else error = "هذا الرابط مضاف بالفعل."
                             } catch (_: Exception) {
                                 error = "تعذر حفظ الموقع. تحقق من البيانات ثم حاول مجددًا."
                             } finally {
