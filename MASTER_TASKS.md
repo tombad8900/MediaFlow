@@ -2,7 +2,7 @@
 
 ## Current project status
 - Status: جاري
-- Current phase: Phase 4 — Discovery engine
+- Current focus: Phase 5 — Single-title player extraction proof (Phase 4 crawl-prioritization paused)
 - Repository: https://github.com/tombad8900/MediaFlow
 - Active branch: main
 
@@ -37,13 +37,13 @@
 ## Active task
 
 ### Task: Single-title player extraction proof and per-title file generation
-- Status: جاري — priority raised ahead of crawl-prioritization work at the user's direction; implementation and device verification not yet started.
+- Status: جاري — first vertical-slice implementation committed; build and device proof pending.
 - Requirement: Use one title already saved in Room to prove the original MediaFlow workflow end-to-end: discover its player page(s) automatically, extract at least one accessible player/media reference, associate it with the correct title (or episode), persist it, and automatically create/update one independent local JSON data file for that title.
 - Constraints: Generic/site-independent extraction only. Try static HTML first; if the player is JavaScript-built, use the embedded Android WebView to let normal scripts execute and inspect accessible DOM/player attributes and browser resource information. Do not bypass DRM, authentication, CAPTCHA, access controls, or fabricate permanent access to expiring tokenized URLs. Never log or export secrets.
-- Done: User explicitly approved this order and clarified that per-title files are a required deliverable, not merely database storage. The existing Room schema already contains `MediaPlayerEntity` and `MediaPlayerDao`, but the current scanner/repository does not yet discover or persist player entries, and no per-title file exporter is implemented.
-- Remaining: Select one existing saved title; inspect its page structure and current app UI/data flow; implement a generic single-title player discovery path with WebView fallback; persist a player record; generate/update the title JSON file; build and test on the user's device; report the observed result before returning to crawl prioritization.
-- Failed: No player-extraction attempt has been made yet; do not report success until a real player is found and saved.
-- Lessons: A Room `media_players` table already exists, but schema presence is not functional extraction. The acceptance proof must include an actual player record and a generated file.
+- Done: User explicitly approved this order and clarified that per-title files are a required deliverable. Added a generic WebView probe for one already-saved title; it executes normal page JavaScript and inspects iframe/video/source/embed/object elements, generic player-like links, and browser resource entries. It may open one discovered player page for a second inspection, waits 2.5 seconds after page load, and has a 30-second timeout. Added `PlayerCandidate`, persistence into the existing `media_players` table, duplicate lookup, sensitive/temporary URL redaction, and an atomic versioned JSON exporter under the app-private `files/title-files/title-{id}.json` directory. Every title discovered by a scan now gets its JSON file created/refreshed; the first player proof can also be started directly from a saved title using the new «اختبار مشغلات» source action, without running another crawl. Relevant commits: `78f76474`, `d8df984e`, `8df5ba90`, `dbcbda7b`, `4a4e35a4`, `b9bd4fc8`, `00d90c99`, `9ebb91d7`, `2a55a71e`, `a31fed24`, `99f3adb2`, `10f8cc98`, `964b8e7e`, `0d559e0b`, `b78bb03a`, `7489de3d`, `9be13021`.
+- Remaining: Pull the current commits, build once, and run «اختبار مشغلات» on one already-saved movie/episode from a source. Confirm the actual player candidate count, persisted `media_players` rows, generated JSON file contents, and any WebView/JavaScript limitations from device diagnostics. Report this one-title result before any crawl-prioritization work.
+- Failed: No build or on-device run has been reported yet. The current implementation is code-only evidence; do not claim that a player has been found until the device run confirms it.
+- Lessons: A Room `media_players` table alone is not extraction. The proof must confirm an actual discovered player entry and a generated per-title file. Temporary token/signature-like query values are redacted rather than exported as durable playable URLs.
 - Complete: No.
 
 ### Task: Static website discovery engine foundation
@@ -105,4 +105,6 @@
 - 2026-12-04: User built and ran the persistence fix on device. WSFlix completed the database save with `savedTitles=11`; My-Ciima completed the save with `savedTitles=18`. No foreign-key exception appeared. Both scans ended `partial` after visiting 35 pages, with 245 queued pages remaining. The listing-route filter continued to classify genre/category pages as `newMedia=0`; detail pages remained discoverable. Persistence fix is verified; crawl prioritization/coverage and correct parent-child modeling for series/seasons/episodes remain open.
 - 2026-12-04: User verified the central diagnostic timeline during these tests: cleared diagnostics, captured per-page scan events, opened Settings, and copied the 134-event log. Latest evidence includes successful database save counts and scan completion status. Core diagnostics flow is verified; full instrumentation and separate verification of individual-event deletion remain open.
 
-- 2026-12-04: User reprioritized the next milestone: prove player extraction for one title already saved in Room before crawl prioritization. Added an explicit requirement for one automatically maintained independent JSON data file per title. The player proof must use generic extraction and WebView for JavaScript-built players where needed; no site-specific hardcoding or access-control bypass. Implementation/device verification pending.
+- 2026-12-04: User reprioritized the next milestone: prove player extraction for one title already saved in Room before crawl prioritization. Added an explicit requirement for one automatically maintained independent JSON data file per title. The player proof must use generic extraction and WebView for JavaScript-built players where needed; no site-specific hardcoding or access-control bypass. Initial implementation is committed; build/device verification pending.
+
+- 2026-12-04: Implemented the first single-title player-extraction vertical slice in MediaFlow. Added a saved-title probe action that avoids another crawl, generic WebView DOM/resource inspection with JavaScript enabled, player persistence, and atomic per-title JSON generation; scans also create/update files for all titles they discover. Build and device verification are pending, so no real player discovery is claimed yet.
