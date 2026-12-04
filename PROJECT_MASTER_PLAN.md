@@ -162,6 +162,16 @@ Do not store account passwords or expose private tokens in logs, backups, or rep
 - Write updates atomically and keep the database as the source of truth; provide a reproducible export/regeneration path if a file is missing.
 - Do not include passwords, cookies, authorization headers, or private/temporary secrets in the files. Expiring URLs must be marked as potentially temporary rather than treated as permanent.
 
+### Player extraction automation acceptance requirements
+- Extraction must run without a visible dialog, browser window, or manual page interaction.
+- Attempt a bounded direct HTTP request first and inspect static HTML for iframe/embed/video/source elements and HLS/DASH/MP4 references.
+- If evidence indicates JavaScript-built player content, use a non-visible WebView probe with a fixed timeout; do not display it as application UI.
+- Block pop-up creation and off-site top-level navigation. Apply a generic ad/tracker host filter to WebView requests and ignore blocked requests; never click page elements.
+- Run extraction for saved titles as a rate-limited background batch with pause/resume controls and visible progress. Respect Android background execution limits and preserve progress across interruption.
+- Export each title JSON to a user-accessible Downloads/MediaFlow location. Include the full absolute path in diagnostics and provide an in-app open/share action.
+- Emit one diagnostic completion record per title containing titleId, candidate count, saved count, elapsed seconds, and full exported file path. Also record extraction method (HTTP or hidden WebView), timeout, blocked request count, and failure reason without logging secrets.
+- Acceptance is not met until at least one title from each of the five user-supplied test sources has a correctly associated player, no visible extraction window, and a JSON file verified openable outside MediaFlow with title, source page URL, and player list.
+
 ## 8. Embedded Browser
 
 The embedded browser is an internal component used for:
@@ -377,9 +387,12 @@ Technical versions and dependency compatibility must be checked against the actu
 - Verify results against real test sources.
 
 ### Phase 5 — Player extraction
-- First deliver a vertical-slice proof for one already-saved title before further crawl-prioritization work: discover its player page(s), extract at least one accessible player/media reference, persist the association, and generate/update that title's independent JSON file.
-- Keep extraction site-independent through generic link, embed, DOM, and browser-resource inspection; no hardcoded site-specific selectors or host branches.
-- Use static HTML inspection first; when the player is JavaScript-built, load its page in the embedded WebView, allow normal scripts to run, and inspect accessible player elements/resources for candidate URLs.
+- First deliver a one-title proof, then meet the five-source acceptance matrix before crawl-prioritization work resumes.
+- Extraction must be fully automatic and invisible: bounded HTTP/HTML inspection first, then a hidden non-UI WebView fallback only when JavaScript execution is required.
+- Keep extraction site-independent through generic HTML, iframe, media URL, DOM, and browser-resource inspection; no hardcoded site-specific selectors or host branches.
+- Block pop-ups, off-site top-level navigation, and generic ad/tracker requests in WebView without clicking page elements or bypassing access controls.
+- Run saved-title extraction as a rate-limited background batch with pause/resume and progress; export each title JSON to user-accessible Downloads/MediaFlow with open/share access.
+- Log titleId, candidates, saved count, elapsed seconds, extraction method, blocked request count, result, and full exported path for every title.
 - Associate players with titles and episodes.
 - Handle supported media references and mark temporary/expiring references as such.
 - Verify browser fallback.
