@@ -69,6 +69,15 @@ interface MediaTitleDao {
     @Query("SELECT * FROM media_titles WHERE pageUrl = :pageUrl LIMIT 1")
     suspend fun findByPageUrl(pageUrl: String): MediaTitleEntity?
 
+    @Query("""
+        SELECT mt.* FROM media_titles mt
+        INNER JOIN source_titles st ON st.mediaTitleId = mt.id
+        WHERE st.sourceId = :sourceId
+        ORDER BY mt.updatedAt DESC
+        LIMIT 1
+    """)
+    suspend fun findLatestForSource(sourceId: Long): MediaTitleEntity?
+
     @Upsert
     suspend fun upsert(title: MediaTitleEntity): Long
 
@@ -85,6 +94,9 @@ interface EpisodeDao {
     """)
     fun observeForTitle(titleId: Long): Flow<List<EpisodeEntity>>
 
+    @Query("SELECT * FROM episodes WHERE mediaTitleId = :titleId ORDER BY seasonNumber, episodeNumber")
+    suspend fun findForTitle(titleId: Long): List<EpisodeEntity>
+
     @Upsert
     suspend fun upsert(episode: EpisodeEntity): Long
 }
@@ -96,6 +108,9 @@ interface SourceTitleDao {
 
     @Query("SELECT * FROM source_titles WHERE mediaTitleId = :titleId")
     fun observeSourcesForTitle(titleId: Long): Flow<List<SourceTitleCrossRef>>
+
+    @Query("SELECT * FROM source_titles WHERE mediaTitleId = :titleId")
+    suspend fun findSourcesForTitle(titleId: Long): List<SourceTitleCrossRef>
 }
 
 @Dao
@@ -106,6 +121,12 @@ interface MediaPlayerDao {
         ORDER BY discoveredAt DESC
     """)
     fun observeForTitle(titleId: Long): Flow<List<MediaPlayerEntity>>
+
+    @Query("SELECT * FROM media_players WHERE mediaTitleId = :titleId ORDER BY discoveredAt DESC")
+    suspend fun findForTitle(titleId: Long): List<MediaPlayerEntity>
+
+    @Query("SELECT * FROM media_players WHERE sourceId = :sourceId AND mediaTitleId = :titleId AND playerPageUrl = :pageUrl AND mediaUrl IS :mediaUrl LIMIT 1")
+    suspend fun findDuplicate(sourceId: Long, titleId: Long, pageUrl: String, mediaUrl: String?): MediaPlayerEntity?
 
     @Upsert
     suspend fun upsert(player: MediaPlayerEntity): Long
