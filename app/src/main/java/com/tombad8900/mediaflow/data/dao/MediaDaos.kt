@@ -72,8 +72,8 @@ interface MediaTitleDao {
     @Query("""
         SELECT mt.* FROM media_titles mt
         INNER JOIN source_titles st ON st.mediaTitleId = mt.id
-        WHERE st.sourceId = :sourceId
-        ORDER BY mt.updatedAt DESC
+        WHERE st.sourceId = :sourceId AND mt.pageUrl IS NOT NULL
+        ORDER BY mt.updatedAt DESC, mt.id DESC
         LIMIT 1
     """)
     suspend fun findLatestForSource(sourceId: Long): MediaTitleEntity?
