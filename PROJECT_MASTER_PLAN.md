@@ -323,6 +323,18 @@ Technical versions and dependency compatibility must be checked against the actu
 - Main library is the primary destination.
 - Bottom navigation is the approved navigation model.
 - No separate manual browsing section.
+- Approved initial visual direction: restrained "MediaFlow" wordmark, with "Media" in navy and "Flow" in teal; do not show a descriptive tagline beneath the name.
+- Initial palette: deep navy, teal accent, and a light neutral background; refine only when implementation review demonstrates a need.
+
+- Original visual identity, not a copy of another application.
+- Arabic and RTL support from the beginning.
+- Clear navigation and readable layouts.
+- Consistent components and spacing.
+- Responsive layouts for different screen sizes.
+- Loading, empty, success, and error states.
+- Main library is the primary destination.
+- Bottom navigation is the approved navigation model.
+- No separate manual browsing section.
 
 ## 16. Development Phases
 
