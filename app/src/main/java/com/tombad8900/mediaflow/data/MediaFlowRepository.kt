@@ -129,7 +129,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     }
 
     private fun hasSensitiveQuery(value: String): Boolean {
-        val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires")
+        val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires", "expires_at", "hdnea", "policy", "key-pair-id", "auth_key", "verify")
         val query = value.substringAfter("?", "").substringBefore("#")
         return query.split("&").any { part -> isSensitiveParameter(part.substringBefore("=").lowercase(), sensitive) }
     }
