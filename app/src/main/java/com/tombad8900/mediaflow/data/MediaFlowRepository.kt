@@ -101,7 +101,8 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             }
             logDiagnostic("INFO", "SCAN", "انتهى جمع صفحات الموقع", "pagesVisited=${result.pagesVisited}; linksFound=${result.linksFound}; linksQueued=${result.linksQueued}; pagesSkipped=${result.pagesSkipped}; discovered=${result.discovered.size}")
             result.pageDiagnostics.forEachIndexed { index, detail ->
-                logDiagnostic("WARNING", "SCAN_PAGE", "تفاصيل صفحة الفحص #${index + 1}", detail)
+                val level = if (detail.startsWith("تم تحليل الصفحة")) "INFO" else "WARNING"
+                logDiagnostic(level, "SCAN_PAGE", "تفاصيل صفحة الفحص #${index + 1}", detail)
             }
 
             database.withTransaction {
