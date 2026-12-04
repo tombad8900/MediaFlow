@@ -108,7 +108,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             database.withTransaction {
                 result.discovered.forEach { item ->
                     val existing = titles.findByPageUrl(item.pageUrl)
-                    val titleId = titles.upsert(
+                    titles.upsert(
                         MediaTitleEntity(
                             id = existing?.id ?: 0,
                             title = item.title,
@@ -122,7 +122,16 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                             updatedAt = System.currentTimeMillis()
                         )
                     )
-                    sourceTitles.link(SourceTitleCrossRef(sourceId = sourceId, mediaTitleId = titleId))
+                    // @Upsert's returned row ID is not a reliable relationship key
+                    // for both inserts and updates. Read the persisted entity ID.
+                    val persistedTitle = titles.findByPageUrl(item.pageUrl)
+                        ?: error("تعذر استرجاع العنوان بعد حفظه: ${item.pageUrl}")
+                    sourceTitles.link(
+                        SourceTitleCrossRef(
+                            sourceId = sourceId,
+                            mediaTitleId = persistedTitle.id
+                        )
+                    )
                 }
             }
 
