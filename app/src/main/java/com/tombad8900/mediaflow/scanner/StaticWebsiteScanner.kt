@@ -77,6 +77,11 @@ class StaticWebsiteScanner(
                     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
                     val html = String(bytes, charset)
                     val finalUrl = response.request.url
+                    val finalHost = finalUrl.host.lowercase(Locale.ROOT)
+                    if (finalHost != rootHost && !finalHost.endsWith(".$rootHost")) {
+                        skipped++
+                        return@use
+                    }
 
                     metadataExtractor.extract(html, finalUrl.toString())?.let { item ->
                         discovered[item.pageUrl] = item
