@@ -38,6 +38,7 @@ class StaticWebsiteScanner(
         var skipped = 0
         var linksFound = 0
         var linksQueued = 0
+        val pageDiagnostics = mutableListOf<String>()
 
         queue.add(start to 0)
         queued.add(start.toString())
@@ -56,24 +57,29 @@ class StaticWebsiteScanner(
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         skipped++
+                        pageDiagnostics.add("HTTP ${response.code} ${response.message.ifBlank { "بدون وصف" }} عند ${url.encodedPath}")
                         return@use
                     }
                     val body = response.body ?: run {
                         skipped++
+                        pageDiagnostics.add("استجابة HTTP ${response.code} بلا محتوى عند ${url.encodedPath}")
                         return@use
                     }
                     val contentType = body.contentType()?.toString().orEmpty()
                     if (contentType.isNotBlank() && !contentType.contains("html", true)) {
                         skipped++
+                        pageDiagnostics.add("نوع محتوى غير HTML: ${contentType.take(160)} عند ${url.encodedPath}")
                         return@use
                     }
                     if (body.contentLength() > maxDocumentBytes) {
                         skipped++
+                        pageDiagnostics.add("حجم الصفحة المعلن أكبر من الحد: ${body.contentLength()} بايت عند ${url.encodedPath}")
                         return@use
                     }
                     val bytes = body.source().readByteArray(maxDocumentBytes + 1)
                     if (bytes.size.toLong() > maxDocumentBytes) {
                         skipped++
+                        pageDiagnostics.add("حجم الصفحة المقروء تجاوز الحد: أكثر من ${maxDocumentBytes} بايت عند ${url.encodedPath}")
                         return@use
                     }
                     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
@@ -82,18 +88,22 @@ class StaticWebsiteScanner(
                     val finalHost = finalUrl.host.lowercase(Locale.ROOT)
                     if (!isSameSite(finalHost, rootHost)) {
                         skipped++
+                        pageDiagnostics.add("تحويل خارج نطاق الموقع: ${finalHost}${finalUrl.encodedPath} (HTTP ${response.code})")
                         return@use
                     }
 
+                    val beforeDiscovered = discovered.size
                     metadataExtractor.extract(html, finalUrl.toString())?.let { item ->
                         discovered[item.pageUrl] = item
                     }
+                    val document = Jsoup.parse(html, finalUrl.toString())
+                    var pageLinksFound = 0
 
                     if (depth < maxDepth) {
-                        val document = Jsoup.parse(html, finalUrl.toString())
                         document.select("a[href]").forEach { anchor ->
                             val candidate = normalizeUrl(anchor.absUrl("href")) ?: return@forEach
                             linksFound++
+                            pageLinksFound++
                             if (!isSameSite(candidate.host, rootHost)) return@forEach
                             if (isExcluded(candidate)) return@forEach
                             val key = candidate.toString()
@@ -103,18 +113,33 @@ class StaticWebsiteScanner(
                             }
                         }
                     }
+                    pageDiagnostics.add(
+                        "تم تحليل الصفحة: HTTP ${response.code}; type=${contentType.ifBlank { "غير محدد" }}; " +
+                            "finalHost=${finalHost}; anchors=${pageLinksFound}; " +
+                            "newMedia=${discovered.size - beforeDiscovered}; path=${finalUrl.encodedPath}"
+                    )
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 skipped++
+                pageDiagnostics.add(
+                    "استثناء أثناء طلب ${url.encodedPath}: ${error::class.java.simpleName}: ${error.message?.take(240) ?: "بلا تفاصيل"}"
+                )
             }
         }
 
+        if (queue.isNotEmpty()) {
+            pageDiagnostics.add("توقف الفحص عند حد الصفحات؛ صفحات متبقية في قائمة الانتظار=${queue.size}")
+        }
+        if (pageDiagnostics.isEmpty()) {
+            pageDiagnostics.add("لم ينتج الفحص تفاصيل صفحات؛ visited=${visited.size}")
+        }
         return WebsiteScanResult(
             discovered = discovered.values.toList(),
             pagesVisited = visited.size,
             pagesSkipped = skipped + queue.size,
             linksFound = linksFound,
-            linksQueued = linksQueued
+            linksQueued = linksQueued,
+            pageDiagnostics = pageDiagnostics.take(100)
         )
     }
 
