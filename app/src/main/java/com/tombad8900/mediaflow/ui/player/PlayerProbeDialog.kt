@@ -3,6 +3,7 @@ package com.tombad8900.mediaflow.ui.player
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -79,6 +80,17 @@ fun PlayerProbeDialog(
                                         status = if (titlePage) "تحميل صفحة العمل..." else "تحميل صفحة المشغل..."
                                     }
 
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true && !completed) {
+                                            status = "تعذر تحميل صفحة العمل أو المشغل."
+                                            complete()
+                                        }
+                                    }
+
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         val current = view ?: return
                                         if (completed || probePending) return
@@ -111,6 +123,12 @@ fun PlayerProbeDialog(
                                     }
                                 }
                                 view.loadUrl(title.pageUrl ?: "")
+                                handler.postDelayed({
+                                    if (!completed) {
+                                        status = "انتهت مهلة انتظار صفحة المشغل."
+                                        complete()
+                                    }
+                                }, 30000L)
                             }
                         },
                         update = {}
