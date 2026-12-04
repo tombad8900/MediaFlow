@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.sp
 import com.tombad8900.mediaflow.data.MediaFlowDatabase
 import com.tombad8900.mediaflow.data.MediaFlowRepository
 import com.tombad8900.mediaflow.ui.sources.SourcesScreen
+import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 private val MediaFlowNavy = Color(0xFF142536)
 private val MediaFlowTeal = Color(0xFF087F83)
@@ -95,6 +98,11 @@ private fun MediaFlowApp() {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = MediaFlowColorScheme) {
             var destination by rememberSaveable { mutableStateOf(MainDestination.Library.name) }
+            var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+            val appScope = rememberCoroutineScope()
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                repository.logDiagnostic("INFO", "APP", "بدأ تشغيل MediaFlow", "version=0.1.0")
+            }
             val selectedDestination = MainDestination.valueOf(destination)
 
             Scaffold(
@@ -104,7 +112,11 @@ private fun MediaFlowApp() {
                         MainDestination.entries.forEach { item ->
                             NavigationBarItem(
                                 selected = selectedDestination == item,
-                                onClick = { destination = item.name },
+                                onClick = {
+                                    destination = item.name
+                                    showDiagnostics = false
+                                    appScope.launch { repository.logDiagnostic("INFO", "NAVIGATION", "فتح قسم التطبيق", "destination=${item.name}") }
+                                },
                                 icon = {},
                                 label = { Text(item.title) }
                             )
@@ -123,7 +135,11 @@ private fun MediaFlowApp() {
                             onOpenSources = { destination = MainDestination.Sources.name }
                         )
                         MainDestination.Sources -> SourcesScreen(repository = repository)
-                        MainDestination.Settings -> SettingsScreen()
+                        MainDestination.Settings -> if (showDiagnostics) {
+                            DiagnosticsScreen(repository = repository, onBack = { showDiagnostics = false })
+                        } else {
+                            SettingsScreen(onOpenDiagnostics = { showDiagnostics = true })
+                        }
                     }
                 }
             }
@@ -261,7 +277,7 @@ private fun EmptyLibraryCard(onOpenSources: () -> Unit) {
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(onOpenDiagnostics: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -279,6 +295,18 @@ private fun SettingsScreen() {
         SettingsRow("المتصفح والمشاهدة", "خيارات فتح صفحات المشغلات وتشغيل الوسائط")
         SettingsRow("حجب الإعلانات", "إعدادات التصفية واستثناء المواقع")
         SettingsRow("النسخ الاحتياطي", "حفظ المكتبة المحلية واستعادتها")
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            onClick = onOpenDiagnostics
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("التشخيص والسجلات", fontWeight = FontWeight.SemiBold, color = MediaFlowNavy)
+                Spacer(Modifier.height(4.dp))
+                Text("عرض أحداث التطبيق والأخطاء ونسخ السجل أو تصديره", color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
