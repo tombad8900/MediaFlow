@@ -76,12 +76,22 @@ class StaticWebsiteScanner(
                         pageDiagnostics.add("حجم الصفحة المعلن أكبر من الحد: ${body.contentLength()} بايت عند ${url.encodedPath}")
                         return@use
                     }
-                    val bytes = body.source().readByteArray(maxDocumentBytes + 1)
-                    if (bytes.size.toLong() > maxDocumentBytes) {
+                    // Read up to the configured limit without requiring the response to fill it.
+                    // Okio readByteArray(byteCount) requires exactly byteCount bytes and throws
+                    // EOFException when a normal, smaller HTML document ends first.
+                    val pageBuffer = okio.Buffer()
+                    val pageSource = body.source()
+                    while (pageBuffer.size <= maxDocumentBytes) {
+                        val remaining = maxDocumentBytes + 1 - pageBuffer.size
+                        val read = pageSource.read(pageBuffer, minOf(8192L, remaining))
+                        if (read == -1L) break
+                    }
+                    if (pageBuffer.size > maxDocumentBytes) {
                         skipped++
                         pageDiagnostics.add("حجم الصفحة المقروء تجاوز الحد: أكثر من ${maxDocumentBytes} بايت عند ${url.encodedPath}")
                         return@use
                     }
+                    val bytes = pageBuffer.readByteArray()
                     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
                     val html = String(bytes, charset)
                     val finalUrl = response.request.url
