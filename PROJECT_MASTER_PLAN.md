@@ -310,7 +310,7 @@ Architecture should separate:
 
 Keep website-specific extraction logic modular. Avoid placing the entire scanning engine inside UI screens.
 
-Technical versions and dependency compatibility must be checked against the actual Android build environment before implementation.
+Technical versions and dependency compatibility must be checked against the actual Android build environment before implementation. The initial Phase 1 scaffold currently uses AGP 9.4.0, Kotlin Compose plugin 2.5.0, Gradle Wrapper 9.8.1, Compose BOM 2026.09.00, compileSdk 37, targetSdk 36, and provisional minSdk 26. Treat these as scaffold settings until the first Termux build verifies them; minSdk and targetSdk remain subject to explicit compatibility review.
 
 ## 15. UI and Design Principles
 
