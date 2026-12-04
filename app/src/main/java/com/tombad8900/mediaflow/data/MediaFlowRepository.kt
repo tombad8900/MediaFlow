@@ -131,20 +131,30 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     private fun hasSensitiveQuery(value: String): Boolean {
         val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires")
         val query = value.substringAfter("?", "").substringBefore("#")
-        return query.split("&").any { part -> part.substringBefore("=").lowercase() in sensitive }
+        return query.split("&").any { part -> isSensitiveParameter(part.substringBefore("=").lowercase(), sensitive) }
     }
 
     private fun redactSensitiveQuery(value: String): String {
-        val base = value.substringBefore("?").substringBefore("#")
-        val rawQuery = value.substringAfter("?", "").substringBefore("#")
+        val noUserInfo = value.replace(Regex("^(https?://)[^/@]+@"), "\$1")
+        val base = noUserInfo.substringBefore("?").substringBefore("#")
+        val rawQuery = noUserInfo.substringAfter("?", "").substringBefore("#")
         if (rawQuery.isBlank()) return base
         val sensitive = setOf("token", "access_token", "auth", "authorization", "key", "signature", "sig", "jwt", "session", "password", "expires")
         val safeQuery = rawQuery.split("&").joinToString("&") { part ->
             val key = part.substringBefore("=")
-            if (key.lowercase() in sensitive) "$key=REDACTED" else part
+            if (isSensitiveParameter(key.lowercase(), sensitive)) "$key=REDACTED" else part
         }
         return "$base?$safeQuery"
     }
+
+    private fun isSensitiveParameter(key: String, exact: Set<String>): Boolean =
+        key in exact ||
+            key.startsWith("x-amz-") ||
+            key.startsWith("x-goog-") ||
+            key.contains("token") ||
+            key.contains("signature") ||
+            key.contains("auth") ||
+            key.contains("session")
 
     private fun mediaFormat(value: String): String {
         val path = value.substringBefore("?").substringBefore("#").lowercase()
