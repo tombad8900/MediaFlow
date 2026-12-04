@@ -31,6 +31,9 @@ interface WebsiteSourceDao {
     @Query("UPDATE website_sources SET isEnabled = :enabled WHERE id = :sourceId")
     suspend fun setEnabled(sourceId: Long, enabled: Boolean)
 
+    @Query("UPDATE website_sources SET lastScanAt = :scannedAt, lastScanStatus = :status, lastScanError = :error WHERE id = :sourceId")
+    suspend fun updateScanState(sourceId: Long, scannedAt: Long, status: String, error: String?)
+
     @Query("DELETE FROM website_sources WHERE id = :sourceId")
     suspend fun deleteById(sourceId: Long)
 
@@ -62,6 +65,9 @@ interface MediaTitleDao {
 
     @Query("SELECT * FROM media_titles WHERE id = :titleId LIMIT 1")
     fun observeById(titleId: Long): Flow<MediaTitleEntity?>
+
+    @Query("SELECT * FROM media_titles WHERE pageUrl = :pageUrl LIMIT 1")
+    suspend fun findByPageUrl(pageUrl: String): MediaTitleEntity?
 
     @Upsert
     suspend fun upsert(title: MediaTitleEntity): Long
