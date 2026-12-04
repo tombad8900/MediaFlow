@@ -213,8 +213,8 @@ fun SourcesScreen(repository: MediaFlowRepository) {
                             candidates = candidates
                         )
                         val savedCount = repository.players.findForTitle(titleForProbe.id).size
-                        scanMessage = if (savedCount > 0) {
-                            "اختبار ${titleForProbe.title}: حُفظ $savedCount مرجع مشغل، وتم إنشاء ملف $fileName داخل ملفات التطبيق."
+                        scanMessage = if (candidates.isNotEmpty()) {
+                            "اختبار ${titleForProbe.title}: عُثر على ${candidates.size} مرجع مشغل، وأصبح عدد سجلاته المحفوظة $savedCount. ملف العمل: $fileName."
                         } else {
                             "اختبار ${titleForProbe.title}: لم يُعثر على رابط مشغل قابل للحفظ. تم إنشاء ملف العمل $fileName ببياناته الحالية."
                         }
