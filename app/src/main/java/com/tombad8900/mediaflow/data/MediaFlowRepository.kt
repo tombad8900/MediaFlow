@@ -54,6 +54,30 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     suspend fun findFirstTitleForSource(sourceId: Long): MediaTitleEntity? =
         titles.findLatestForSource(sourceId)
 
+    /** Create or refresh one JSON artifact for every title discovered in this scan. */
+    suspend fun exportTitleFiles(
+        context: Context,
+        pageUrls: List<String>
+    ): Int {
+        var exported = 0
+        pageUrls.distinct().forEach { pageUrl ->
+            val title = titles.findByPageUrl(pageUrl) ?: return@forEach
+            val links = sourceTitles.findSourcesForTitle(title.id)
+            val names = links.mapNotNull { sourceDao.findById(it.sourceId)?.name }
+            withContext(Dispatchers.IO) {
+                TitleFileExporter(context.filesDir).write(
+                    title = title,
+                    sourceNames = names,
+                    episodes = episodes.findForTitle(title.id),
+                    players = players.findForTitle(title.id)
+                )
+            }
+            exported++
+        }
+        logDiagnostic("SUCCESS", "TITLE_FILES", "تم إنشاء أو تحديث ملفات الأعمال", "files=$exported")
+        return exported
+    }
+
     /** Persist candidates for one saved title and regenerate its independent JSON file. */
     suspend fun savePlayerCandidates(
         context: Context,
