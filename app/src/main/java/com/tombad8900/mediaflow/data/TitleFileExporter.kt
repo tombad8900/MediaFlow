@@ -49,6 +49,7 @@ class TitleFileExporter(private val filesDir: File) {
                 .put("playerPageUrl", safeUrl(player.playerPageUrl))
                 .put("mediaUrl", safeUrl(player.mediaUrl))
                 .put("format", player.format)
+                .put("temporary", player.mediaUrl == null && player.format != "embedded")
                 .put("discoveredAt", player.discoveredAt))
         }
         root.put("episodes", episodeArray)
