@@ -19,26 +19,4 @@ internal object BrowserMediaRequestClassifier {
         }
     }
 
-    fun looksLikeDrmRequest(url: String, headers: Map<String, String>): Boolean {
-        val evidence = buildString {
-            append(url.lowercase(Locale.ROOT))
-            headers.forEach { (name, value) ->
-                append(' ')
-                append(name.lowercase(Locale.ROOT))
-                append(':')
-                append(value.lowercase(Locale.ROOT))
-            }
-        }
-        return listOf(
-            "widevine",
-            "playready",
-            "fairplay",
-            "drm",
-            "license",
-            "licence",
-            "acquirelicense",
-            "contentprotection",
-            "/ckc"
-        ).any(evidence::contains)
-    }
 }

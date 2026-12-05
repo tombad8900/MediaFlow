@@ -55,7 +55,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.window.Dialog
 import java.net.URI
-import java.util.concurrent.atomic.AtomicBoolean
 
 private data class CapturedMediaRequest(
     val host: String,
@@ -64,12 +63,6 @@ private data class CapturedMediaRequest(
     val referer: String,
     val userAgent: String,
     val cookies: String,
-    val isProtected: Boolean
-)
-
-private data class BrowserMediaRequestEvent(
-    val media: CapturedMediaRequest? = null,
-    val drmSignal: Boolean = false
 )
 
 @Composable
@@ -84,26 +77,16 @@ fun WebsiteBrowserScreen(
     var browserView by remember { mutableStateOf<WebView?>(null) }
     var popupView by remember { mutableStateOf<WebView?>(null) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
-    var drmDetected by remember { mutableStateOf(false) }
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(true) }
     var expandedCapturedMediaUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    val onMediaRequest: (BrowserMediaRequestEvent) -> Unit = { event ->
+    val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
         mainHandler.post {
-            if (event.drmSignal) {
-                drmDetected = true
-                for (index in capturedMedia.indices) {
-                    capturedMedia[index] = capturedMedia[index].copy(isProtected = true)
-                }
-            }
-            event.media?.let { captured ->
-                val item = captured.copy(isProtected = captured.isProtected || drmDetected)
-                val existingIndex = capturedMedia.indexOfFirst { it.url == item.url }
-                if (existingIndex >= 0) capturedMedia[existingIndex] = item
-                else capturedMedia.add(item)
-            }
+            val existingIndex = capturedMedia.indexOfFirst { it.url == item.url }
+            if (existingIndex >= 0) capturedMedia[existingIndex] = item
+            else capturedMedia.add(item)
         }
     }
 
@@ -151,7 +134,7 @@ fun WebsiteBrowserScreen(
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
 
-            if (capturedMedia.isNotEmpty() || drmDetected) {
+            if (capturedMedia.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -180,14 +163,6 @@ fun WebsiteBrowserScreen(
                             }
                         }
                         if (capturedPanelExpanded) {
-                            if (drmDetected) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "محمي: رُصد طلب ترخيص أو مؤشر DRM. لم تتم محاولة فك الحماية.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
                             Spacer(Modifier.height(6.dp))
                             Column(
                                 modifier = Modifier
@@ -221,12 +196,6 @@ fun WebsiteBrowserScreen(
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 3
-                                                    )
-                                                    Text(
-                                                        if (item.isProtected) "محمي" else "لم تُرصد مؤشرات حماية",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (item.isProtected) MaterialTheme.colorScheme.error
-                                                            else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                                 Button(
@@ -430,10 +399,9 @@ private fun CapturedMediaPlaybackDialog(
 private fun createBrowserWebView(
     context: android.content.Context,
     onPopupCreated: (WebView) -> Unit,
-    onMediaRequest: (BrowserMediaRequestEvent) -> Unit,
+    onMediaRequest: (CapturedMediaRequest) -> Unit,
     onDownload: (String) -> Unit
 ): WebView {
-    val drmSignalSeen = AtomicBoolean(false)
     return WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -480,7 +448,7 @@ private fun createBrowserWebView(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
-                        inspectMediaRequest(request, popupUserAgent, drmSignalSeen, onMediaRequest)
+                        inspectMediaRequest(request, popupUserAgent, onMediaRequest)
                         return null
                     }
                 }
@@ -504,7 +472,7 @@ private fun createBrowserWebView(
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
-                inspectMediaRequest(request, browserUserAgent, drmSignalSeen, onMediaRequest)
+                inspectMediaRequest(request, browserUserAgent, onMediaRequest)
                 return null
             }
         }
@@ -519,18 +487,11 @@ private fun createBrowserWebView(
 private fun inspectMediaRequest(
     request: WebResourceRequest?,
     userAgentFallback: String,
-    drmSignalSeen: AtomicBoolean,
-    onMediaRequest: (BrowserMediaRequestEvent) -> Unit
+    onMediaRequest: (CapturedMediaRequest) -> Unit
 ) {
     request ?: return
     val url = request.url.toString()
     val headers = request.requestHeaders
-    if (BrowserMediaRequestClassifier.looksLikeDrmRequest(url, headers)) {
-        drmSignalSeen.set(true)
-        onMediaRequest(BrowserMediaRequestEvent(drmSignal = true))
-        return
-    }
-
     val type = BrowserMediaRequestClassifier.mediaType(url) ?: return
     fun header(name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
@@ -539,16 +500,13 @@ private fun inspectMediaRequest(
         ?: runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
     val host = runCatching { URI(url).host }.getOrNull() ?: request.url.host.orEmpty()
     onMediaRequest(
-        BrowserMediaRequestEvent(
-            media = CapturedMediaRequest(
+        CapturedMediaRequest(
                 host = host,
                 url = url,
                 type = type,
                 referer = header("Referer").orEmpty(),
                 userAgent = header("User-Agent")?.takeIf { it.isNotBlank() } ?: userAgentFallback,
-                cookies = cookies,
-                isProtected = drmSignalSeen.get()
-            )
+                cookies = cookies
         )
     )
 }
