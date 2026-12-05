@@ -54,7 +54,7 @@ This proves only that no native shared-library file appears in the published JAD
 
 ## 3. Encrypted or dynamically loaded code
 
-I inspected all 10 non-generated app-package Java files in `sources/web/hook/` (excluding the generated `R.java`) for common dynamic-loading and decryption markers:
+I inspected all 10 non-generated app-package Java files in `webhook-decompile/decompiled/sources/web/hook/` (excluding the generated `R.java`) for common dynamic-loading and decryption markers:
 
 - `DexClassLoader`
 - `PathClassLoader`
