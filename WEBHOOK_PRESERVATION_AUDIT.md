@@ -49,40 +49,44 @@
 - Asset requests use HttpURLConnection with connect/read timeouts and a retry loop.
 - The UI displays discovered-file count, progress, successful filenames and failures.
 
-## 4. Weaknesses and risks confirmed in the decompiled code
+## 4. Behaviors and engineering characteristics requiring validation
 
-| Area | Static finding | Required improvement |
+**Important classification rule:** A behavior is not a defect merely because it is unconventional, permissive, or differs from current security recommendations. It is part of the original app's observed design until its purpose and runtime effect are understood. The user's instruction is to retain all existing functionality and strengthen actual weaknesses—not to remove behavior based on assumptions.
+
+The following are observations and investigation targets, not authorization to delete or disable features:
+
+| Area | Observed implementation | Investigation and strengthening direction |
 |---|---|---|
-| Cookie isolation | The page's cookie string is attached to every discovered asset request, including URLs on unrelated hosts. | Apply cookies only when the request URL is eligible for that cookie's domain/path; never forward the page cookie wholesale to third parties. |
-| TLS validation | `RequestNetworkController` contains a trust-all X509TrustManager and hostname verifier. | Use platform/OkHttp default certificate and hostname validation. |
-| HTTPS downgrade | On an exception during an HTTPS asset attempt, the retry path rewrites the URL to HTTP. | Never downgrade automatically; preserve HTTPS and report the failure. |
-| Download bounds | The asset download loop reads until EOF without a clear per-file or aggregate byte limit. | Enforce per-response, per-file, per-site and total storage limits. |
-| Content validation | The capture path accepts any response below HTTP 400 without validating MIME type or expected resource kind. | Validate response type, status, redirects and content signatures where appropriate. |
-| WebView hardening | The original browser enables file/content access and JavaScript-created windows; it creates a dialog WebView for pop-ups. | Retain normal page functionality while isolating file access, blocking unsafe schemes and controlling pop-ups/navigation. |
-| Native bridge | Page JavaScript can call `HTMLOUT.process`, which initiates native asset-download work from the supplied payload. | Use a narrowly scoped, validated bridge; validate origin, URL scheme, host policy, sizes and payload shape. |
-| CSS dependency graph | Inline style text is included in the JavaScript payload, but the native handler reads HTML/base/assets and does not process the `styles` field. CSS-internal `url(...)` dependencies are not recursively captured. | Parse downloaded CSS and discover nested resources with cycle detection and strict bounds. |
-| Dynamic resources | The DOM selector covers a limited set of attributes. It does not explicitly cover `srcset`, CSS background URLs, preload links, or arbitrary fetch/XHR resource activity. | Add bounded resource observation and attribute/CSS parsing without assuming every request is an asset. |
-| Local archive integrity | Assets are flattened to basenames and HTML replacement is string-based. CSS references and more complex URL contexts can remain broken. | Preserve a deterministic resource map, collision-safe paths, correct relative rewriting and an archive manifest. |
-| Storage model | The app requests broad legacy/shared-storage permissions and writes directly to the public storage root. | Use scoped storage/MediaStore or the Storage Access Framework with clear export controls. |
+| Cookie handling | The page CookieManager string is attached to discovered asset requests, including cross-host URLs. | Determine which sites/resources rely on this behavior. Preserve required cross-host session behavior. Improve cookie selection and diagnostics without breaking resources that depend on the existing behavior. |
+| TLS validation | `RequestNetworkController` contains a trust-all X509TrustManager and hostname verifier. | Identify every caller and why this path exists. Preserve compatibility with the original use case while adding a stronger verified-connection path, clear diagnostics and an explicit fallback policy. Do not silently remove the existing mode. |
+| HTTPS retry | On an exception during an HTTPS asset attempt, the retry path can rewrite the URL to HTTP. | Establish which sites require this fallback and whether it actually recovers resources. Preserve the capability as an explicit, observable fallback while improving warning, user control and failure reporting. |
+| Download size | The asset loop reads until EOF without an evident per-file or aggregate limit. | Measure real download behavior and large-file cases. Add configurable limits, progress and resume/continue behavior without unexpectedly truncating existing valid downloads. |
+| Response validation | The capture path accepts responses below HTTP 400 without strict MIME/signature checks. | Record real response types used by supported sites. Add classification and warnings while retaining legitimate nonstandard responses. |
+| WebView settings | File/content access and JavaScript-created windows are enabled; pop-ups use a dialog WebView. | Determine which settings and popup flows are required by real target sites. Preserve those flows; strengthen isolation and controls without breaking them. |
+| JavaScript bridge | Page JavaScript can call `HTMLOUT.process` to initiate native capture work. | Preserve the bridge's capture purpose and compatible payloads. Improve input validation, error reporting and origin/session handling after compatibility tests. |
+| CSS dependencies | Inline style text is sent in the payload, but the native handler does not appear to process the `styles` field or recursively fetch CSS `url(...)` dependencies. | Verify whether this causes incomplete offline pages. If confirmed, extend dependency capture while retaining current resource handling. |
+| Dynamic resources | The DOM selector covers common tags but does not explicitly cover `srcset`, CSS background URLs, preload links or all fetch/XHR activity. | Measure missed resources on representative sites, then add discovery methods without reducing existing selector coverage. |
+| Archive naming/rewriting | Resources are flattened to basenames and HTML replacement is string-based. | Test filename collisions, query variants, CSS paths and local replay. Improve archive mapping while preserving existing output compatibility where users rely on it. |
+| Storage | The app writes under the public `/storage/emulated/0/Web Hook/<host>/` location using legacy storage permissions. | Preserve the user's ability to access exported files. Improve compatibility with current Android storage APIs without changing output location or access unexpectedly. |
 
-### Additional behavior requiring a separate decision
+### Additional observed behavior requiring purpose discovery
 
-- `MainActivity` and both primary `HomeActivity` actions fetch remote JSON from a Pastebin URL and terminate the app when its `show` field is true. This is a remote kill-switch dependency, not a website-capture capability; it must not be carried into MediaFlow.
-- A package-name anti-tamper check is present. It is not part of the media-capture engine and should not be copied blindly.
-- The trust-all network controller exists in the APK, but no call to `startRequestNetwork` was found in the inspected MainActivity/HomeActivity paths. Treat its runtime use as unconfirmed; the unsafe implementation is nevertheless present.
-- The original app's manifest enables cleartext traffic and targets API 28. MediaFlow must not inherit these legacy defaults without a specific, tested requirement.
+- `MainActivity` and both primary `HomeActivity` actions fetch remote JSON from a Pastebin URL and terminate the app when its `show` field is true. This is an existing operational behavior. Its purpose, control semantics and expected availability must be documented and preserved unless the user explicitly approves a change. It may be strengthened with clearer status/error handling and a compatible local fallback, but must not be silently removed.
+- A package-name anti-tamper check is present. Determine its purpose and expected behavior; preserve it unless the user explicitly directs otherwise.
+- The trust-all network controller exists in the APK, but no call to `startRequestNetwork` was found in the inspected MainActivity/HomeActivity paths. Runtime use remains unconfirmed; trace all call sites before classifying it as active or unused.
+- The original manifest enables cleartext traffic and targets API 28. Treat these as compatibility characteristics to investigate against actual sites and Android versions, not as automatic defects to delete.
 
 ## 4.1 Additional original-app behavior
 
 - The launcher uses an animated splash screen (Lottie/gradient/shimmer), checks network connectivity, then opens the browser activity or a dedicated offline screen.
 - The home activity includes a navigation drawer with creator/community links.
-- A first-run dialog asks the user to open three social/community links; it records three clicks and then dismisses. The code does not verify that a user actually subscribed. This is an existing user-facing behavior and must be accounted for in the redesign rather than silently deleted.
+- A first-run dialog asks the user to open three social/community links; it records three clicks and then dismisses. Preserve this existing first-run flow and its state behavior in the redesign unless the user explicitly requests a change.
 - The WebView download listener hands download URLs to an external Android VIEW intent.
 
 
 - The launcher checks network connectivity and routes to a dedicated `NoWifiActivity` when offline. Preserve a clear offline/error state in MediaFlow, but do not make the whole app unusable when offline if the local library can still be browsed.
 - `SketchApplication` installs an uncaught-exception handler that opens a selectable crash-details dialog through `DebugActivity`.
-- `SketchLogger` executes `logcat -c` at startup, then reads and broadcasts device logcat lines. This can clear system logs and expose unrelated device diagnostics; do not reproduce this implementation. MediaFlow's existing bounded, local, privacy-redacting diagnostic logger is the safer replacement.
+- `SketchLogger` executes `logcat -c` at startup, then reads and broadcasts device logcat lines. Record this as an intentional observed diagnostic behavior and investigate what relies on it. Preserve its useful diagnostic capability; improve scope, controls and log handling only after confirming compatibility.
 - `FileUtil` and `SketchwareUtil` contain generated/general-purpose helper methods; no call to `FileUtil` was found in the inspected app-owned classes. Do not treat unused helper code as a required user-facing feature.
 
 ## 5. Initial mapping to MediaFlow
@@ -91,13 +95,13 @@ MediaFlow already has separate modules for HTTP extraction, hidden WebView extra
 
 The original Web Hook capture workflow is broader than MediaFlow's current player extraction in one important respect: it archives a page and a set of its assets, whereas the current MediaFlow player extractor primarily discovers player pages and candidate media URLs. A capability-parity plan must therefore decide how to retain the useful page/resource-capture behavior without turning every website scan into an unbounded full-site mirror.
 
-Potential gap to investigate next:
+Potential gap to investigate next (not an approved restriction or removal):
 - The current hidden WebView extraction path follows only same-site player-page hops. Web Hook's visible browser can load external pages and the capture script records off-site iframe/resource URLs. MediaFlow should preserve discovery of legitimate third-party embedded player pages while using an explicit observed-host policy, bounded hops, cookie isolation and ad/tracker filtering. Do not simply remove all cross-site restrictions.
 
 ## 6. Non-regression rules
 
 1. No original Web Hook capability is removed merely to simplify the MediaFlow implementation.
-2. Every capability is classified as preserve, strengthen, redesign, or explicitly exclude as non-core/unsafe behavior.
+2. Every observed capability and behavior is classified as preserve, strengthen or redesign. Nothing is excluded or removed without the user's explicit approval.
 3. Keep a feature matrix linking each original capability to MediaFlow implementation and its verification evidence.
 4. Do not count a player-page URL as a verified direct media stream.
 5. Do not treat a successful APK build as proof of functional parity.
