@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -45,6 +46,9 @@ import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.mlm.adblock.RequestTypeMapper
 import kotlin.concurrent.thread
@@ -62,6 +66,7 @@ fun MediaPlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val diagnosticScope = rememberCoroutineScope()
     val players by repository.players.observeForTitle(title.id).collectAsState(initial = emptyList())
     var selectedUrl by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
     var selectedPlayerPage by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
@@ -85,6 +90,7 @@ fun MediaPlayerScreen(
             filterEngineReady = withContext(Dispatchers.IO) {
                 BraveFilterManager.ensureReady(context)
             }
+            repository.logDiagnostic(if (filterEngineReady) "SUCCESS" else "WARNING", "ADBLOCK_INIT", if (filterEngineReady) "تمت تهيئة محرك Brave" else "تعذر تهيئة محرك Brave", BraveFilterManager.diagnosticSnapshot())
             filterSetupDone = true
         }
     }
@@ -130,7 +136,7 @@ fun MediaPlayerScreen(
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().height(430.dp),
                     factory = { viewContext ->
-                        createPlayerWebView(viewContext, pageUrl)
+                        createPlayerWebView(viewContext, pageUrl, repository, diagnosticScope)
                     },
                     update = { view ->
                         if (view.tag != pageUrl) {
@@ -235,9 +241,10 @@ private fun PlayerPageCard(
     }
 }
 
-private fun createPlayerWebView(context: android.content.Context, initialUrl: String): WebView {
+private fun createPlayerWebView(context: android.content.Context, initialUrl: String, repository: MediaFlowRepository, diagnosticScope: CoroutineScope): WebView {
     val initialHost = runCatching { java.net.URI(initialUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
     val pageUrl = AtomicReference(initialUrl)
+    val inspectedRequests = AtomicInteger(0)
     return WebView(context).apply {
         tag = initialUrl
         settings.javaScriptEnabled = true
@@ -291,7 +298,12 @@ private fun createPlayerWebView(context: android.content.Context, initialUrl: St
                     RequestTypeMapper.from(uri, accept)
                 }
                 val decision = BraveFilterManager.check(url, pageUrl.get(), requestType)
+                val requestNumber = inspectedRequests.incrementAndGet()
+                val hostForLog = uri.host.orEmpty().lowercase(Locale.ROOT).take(180)
                 if (decision?.matched == true) {
+                    diagnosticScope.launch {
+                        repository.logDiagnostic("INFO", "ADBLOCK_MATCH", "حجب Brave طلبًا", "host=$hostForLog; type=$requestType; request=$requestNumber")
+                    }
                     BraveFilterManager.redirectResponse(decision)?.let { return it }
                     return WebResourceResponse(
                         "text/plain",
@@ -302,7 +314,12 @@ private fun createPlayerWebView(context: android.content.Context, initialUrl: St
                         java.io.ByteArrayInputStream(ByteArray(0))
                     )
                 }
-                if (decision != null) return null
+                if (decision != null) {
+                    if (requestNumber == 1 || requestNumber % 25 == 0) diagnosticScope.launch {
+                        repository.logDiagnostic("INFO", "ADBLOCK_SAMPLE", "طلب مرّ دون حجب من Brave", "host=$hostForLog; type=$requestType; inspected=$requestNumber")
+                    }
+                    return null
+                }
 
                 val isMedia = requestType == "media" ||
                     listOf(".m3u8", ".mpd", ".mp4", ".m4v", ".webm", ".mp3", ".m4a", ".aac", ".ts")
@@ -311,6 +328,9 @@ private fun createPlayerWebView(context: android.content.Context, initialUrl: St
 
                 val host = uri.host?.lowercase(Locale.ROOT) ?: return null
                 if (BLOCKED_AD_HOSTS.any { host == it || host.endsWith(".$it") }) {
+                    diagnosticScope.launch {
+                        repository.logDiagnostic("INFO", "ADBLOCK_FALLBACK", "حجب الطلب بواسطة القائمة الاحتياطية", "host=${host.take(180)}; type=$requestType; inspected=$requestNumber")
+                    }
                     return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                 }
                 return null

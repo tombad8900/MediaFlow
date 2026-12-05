@@ -163,3 +163,14 @@ The current player WebView uses a hard-coded host denylist in `MediaPlayerScreen
 ### 2026-12-05 - Brave default filter integration (first implementation pass)
 
 The user clarified that MediaFlow should use Brave's filter lists only, not embed the Brave browser. Inspected Brave's official `adblock-resources/filter_lists/list_catalog.json`; selected only the two default subscription groups: `Brave Default Adblock Filters` and `Brave Default Privacy Filters`, which provide EasyList, EasyPrivacy, Brave Unbreak/Specific/Social/Android-specific, and the default uBlock Origin sources. Added `io.github.mlm-games:adblock:0.1.3` (MPL-2.0 JNI wrapper around Brave adblock-rust) and changed GitHub Actions to JDK 21 as required by that wrapper. Added `BraveFilterManager.kt` to fetch/cache Brave's default catalog subscriptions, load the bundled resources, compile/cache the filter engine, and refresh stale lists. Updated player WebView interception to consult Brave rules, inject cosmetic CSS/scriptlets, honor filter redirects where the engine returns data URLs, and preserve media requests from blocking; the prior host denylist remains only as a fallback when the engine is unavailable. Bumped versionCode to 7. Build and runtime validation are pending. Important risk: the JNI wrapper is a relatively new dependency; CI must prove artifact resolution and APK packaging, then device testing must confirm the native library loads on arm64 and does not break player playback.
+
+### 2026-12-05 - Brave diagnostics build v8 (in progress)
+
+Status: جاري. Requirement: diagnose why the My-Ciima player reports Brave protection enabled while the site still displays its anti-adblock notice. Keep Brave filter subscriptions and blocking behavior unchanged; add local diagnostics only.
+- Implemented on branch `chatgpt/brave-diagnostics-v8`: engine initialization source/status, subscription source count and rules byte size; request-level matched blocks; sampled requests that pass Brave; fallback denylist blocks. Logs store host and request type only, not full URLs or query strings.
+- Bumped Android versionCode from 7 to 8. Existing Room database and title JSON files are not modified by this diagnostics change.
+- Files changed: `BraveFilterManager.kt`, `MediaPlayerScreen.kt`, `app/build.gradle.kts`.
+- Pending: inspect generated diff, run CI build/tests, fix any compile errors, then deliver the v8 APK artifact. Device validation pending; no claim yet that Brave blocks the site's detection.
+
+
+- 2026-12-05: CI run `47527617626` failed in Kotlin compilation because `MediaPlayerScreen.kt` used `rememberCoroutineScope()` without importing it. Restored the missing `androidx.compose.runtime.rememberCoroutineScope` import in commit `ca766e7b1d1ff9190fcd181e7e43242ff6e8607f`. No filter logic changed. A fresh CI run is required; v8 APK remains unavailable until tests, assemble, and artifact upload pass.
