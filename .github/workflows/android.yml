@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, chatgpt/brave-diagnostics-v8]
   workflow_dispatch:
 
 jobs:
