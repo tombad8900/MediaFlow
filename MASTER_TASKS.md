@@ -293,3 +293,12 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - 2026-12-05: Added URL normalization, embedded browser, Android download handoff and popup WebView.
 - 2026-12-05: Added connectivity monitoring and dedicated offline screen without remote kill-switch or package-name checks.
 - 2026-12-05: Final Android CI run 47563014543 succeeded; versionCode 8 APK artifact published. Phone verification remains pending.
+
+## 2026-12-05 — Browser phone-test evidence update (build 77a8014)
+
+- Confirmed by user on the MediaFlow app itself: entering the direct PDF URL `https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf` handed the user to the ordinary Chrome app. The in-app browser panel remained empty and continued showing its hint text.
+- Expected behavior recorded for a future, separately authorized fix: MediaFlow should handle the direct file through its browser download/open flow (DownloadListener) rather than handing navigation to Chrome and leaving the in-app panel empty.
+- Scope decision: this entry is evidence/ticket tracking only. No PDF download/open code was changed in this task.
+- Popup test evidence from the earlier report is withdrawn as inconclusive: the screenshots for steps 3 and 4 were from ordinary Chrome, not MediaFlow. Popup behavior remains unverified; do not change popup code based on that report.
+- Current approved fix in this task is visual only: make the browser screen background opaque so underlying screen titles do not show through around/behind the URL field. Implementation commit: `3eb405c63d657996bc116cbbd24b98fc1aa44954`; CI run `47568394497` was in progress when recorded.
+- No Batch 2 work started.
