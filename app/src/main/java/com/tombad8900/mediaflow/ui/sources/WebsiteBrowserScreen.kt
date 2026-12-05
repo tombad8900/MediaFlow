@@ -165,8 +165,8 @@ private fun createBrowserWebView(
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = true
-        settings.allowFileAccess = true
-        settings.allowContentAccess = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.databaseEnabled = true
         settings.setSupportZoom(true)
         settings.builtInZoomControls = true
@@ -190,8 +190,8 @@ private fun createBrowserWebView(
                 popup.settings.javaScriptEnabled = true
                 popup.settings.domStorageEnabled = true
                 popup.settings.mediaPlaybackRequiresUserGesture = true
-                popup.settings.allowFileAccess = true
-                popup.settings.allowContentAccess = true
+                popup.settings.allowFileAccess = false
+                popup.settings.allowContentAccess = false
                 popup.settings.databaseEnabled = true
                 popup.settings.javaScriptCanOpenWindowsAutomatically = true
                 popup.settings.setSupportMultipleWindows(true)
