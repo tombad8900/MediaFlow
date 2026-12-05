@@ -64,3 +64,14 @@ Every future code change must add its commit, affected feature IDs, transfer typ
 - Commits: `1b39ca6`, `c608c15`, `29749c5`, `5b02e95`, `5b117d5`, `10a10eb`.
 - Verification at log time: CI run `47556057265` was still in progress. No passing test/build claim yet.
 - Limitation: policy unit tests do not exercise Android WebView navigation callbacks or a live player-provider page. Device/runtime positive and negative tests remain open.
+
+
+## 2026-12-06 — Step 3b: captured-media list quality
+
+- Added per-frame normalized request identity for in-place refresh updates and suppression of classified segment/audio requests from the visible list.
+- Added same-frame HLS child-to-master association when a child playlist Referer matches a captured playlist URL; this is request-context grouping, not manifest-body parsing.
+- Increased the scrollable panel, removed URL clipping, added selectable LTR technical details, and added Copy output with playback headers and an ffplay command.
+- Included Origin and permitted custom headers in Media3 playback request properties.
+- Added JVM tests for normalization, frame separation, segment suppression, HLS parent association and copy formatting.
+- Baseline CI `47582948010` succeeded on `139e91c9bf0104423e90280609571f4b5971143d`; step 3b CI and device verification are pending.
+- VLC-specific guidance is omitted; UI notes that external players vary in header support.

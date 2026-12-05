@@ -66,3 +66,12 @@ Original feature ID; original class/method/resource and evidence; target file/cl
 | WH-021 | Connectivity callbacks + dedicated offline screen | `eb53ce1adbc4828bbd3a9f86d93e2ea87633bbe4`, `2403e1b5ced4d45494e6d6f62b2b636f389766f4`, `124b438fec87f1e8e385da9164a382d84540db6b` | Run `47563014543` success | Pending |
 
 The CI run above is for the cumulative branch head and validates the full Batch 1 source tree. It is not device parity evidence. No feature is marked fully transferred or verified until its phone acceptance test passes.
+
+
+## Step 3b — browser media capture presentation and export (2026-12-06)
+
+| Component | Target | Transfer | Caller | Verification |
+|---|---|---|---|---|
+| Per-frame request identity and segment suppression | `BrowserCapturedMediaPolicy.kt`, `WebsiteBrowserScreen.kt` | MediaFlow-native policy | WebView request observer callback | JVM tests added; CI pending |
+| HLS child/master association | `BrowserCapturedMediaPolicy.kt`, `WebsiteBrowserScreen.kt` | Same-frame Referer association | Captured request list | JVM test added; depends on Referer matching captured master URL |
+| Technical details and copy export | `WebsiteBrowserScreen.kt` | UI-native presentation/export | Captured-media card | CI and device test pending |

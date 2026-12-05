@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +41,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +63,7 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.net.URI
 
-private data class CapturedMediaRequest(
+internal data class CapturedMediaRequest(
     val host: String,
     val url: String,
     val type: String,
@@ -73,6 +77,7 @@ private data class CapturedMediaRequest(
     val frameUrl: String?,
     val frameOrigin: String?,
     val customHeaders: Map<String, String>,
+    val playlistParentUrl: String? = null,
 )
 
 @Composable
@@ -81,6 +86,7 @@ fun WebsiteBrowserScreen(
     onDiagnostic: (event: String, details: String) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var address by rememberSaveable { mutableStateOf("") }
     var currentUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -93,12 +99,30 @@ fun WebsiteBrowserScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
-        mainHandler.post {
-            val existingIndex = capturedMedia.indexOfFirst {
-                it.url == item.url && it.frameUrl == item.frameUrl && it.referer == item.referer
+        if (BrowserCapturedMediaPolicy.isListable(item.type)) mainHandler.post {
+            val normalizedUrl = BrowserCapturedMediaPolicy.normalizedUrl(item.url)
+            val parentPlaylist = if (item.type == "m3u8") {
+                BrowserCapturedMediaPolicy.playlistParentUrl(item.frameId, item.referer, capturedMedia)
+            } else null
+            val updated = item.copy(playlistParentUrl = parentPlaylist)
+            val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+            val existingIndex = capturedMedia.indexOfFirst { existing ->
+                BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == identity
             }
-            if (existingIndex >= 0) capturedMedia[existingIndex] = item
-            else capturedMedia.add(item)
+            if (existingIndex >= 0) {
+                val previous = capturedMedia[existingIndex]
+                capturedMedia[existingIndex] = updated.copy(
+                    playlistParentUrl = updated.playlistParentUrl ?: previous.playlistParentUrl
+                )
+            } else capturedMedia.add(updated)
+            if (normalizedUrl != null && item.type == "m3u8") {
+                capturedMedia.indices.forEach { index ->
+                    val child = capturedMedia[index]
+                    if (child.frameId == item.frameId && child.type == "m3u8" &&
+                        BrowserCapturedMediaPolicy.normalizedUrl(child.referer) == normalizedUrl
+                    ) capturedMedia[index] = child.copy(playlistParentUrl = item.url)
+                }
+            }
         }
     }
 
@@ -179,7 +203,7 @@ fun WebsiteBrowserScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
+                                    .heightIn(max = 360.dp)
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
@@ -194,26 +218,24 @@ fun WebsiteBrowserScreen(
                                         Column(Modifier.padding(10.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        "${item.host} • ${item.type}",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        maxLines = 1
-                                                    )
-                                                    Text(
-                                                        item.url,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 3
-                                                    )
+                                                    Text("${item.host} • ${item.type}", style = MaterialTheme.typography.labelLarge)
+                                                    Text(item.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    item.playlistParentUrl?.let { parent ->
+                                                        Text("قائمة تابعة لـ: ${runCatching { URI(parent).lastPathSegment }.getOrNull() ?: parent}", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                    val childCount = capturedMedia.count { it.frameId == item.frameId && it.playlistParentUrl == item.url }
+                                                    if (childCount > 0) Text("قوائم HLS التابعة: $childCount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                                 }
-                                                Button(
-                                                    onClick = { selectedCapturedMedia = item },
-                                                    shape = RoundedCornerShape(10.dp)
-                                                ) { Text("شغّل") }
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Button(onClick = { selectedCapturedMedia = item }, shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
+                                                    OutlinedButton(onClick = {
+                                                        clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(item)))
+                                                    }, shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
+                                                }
                                             }
                                             TextButton(
                                                 onClick = {
@@ -227,31 +249,29 @@ fun WebsiteBrowserScreen(
                                                 )
                                             }
                                             if (expandedCapturedMediaUrl == item.url) {
-                                                Text(
-                                                    "Referer: ${item.referer.ifBlank { "—" }}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text(
-                                                    "User-Agent: ${item.userAgent.ifBlank { "—" }}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text("Origin: ${item.origin.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
-                                                Text(
-                                                    "Frame: ${if (item.frameIsMainFrame == true) "الرئيسي" else if (item.frameIsMainFrame == false) "فرعي" else "غير محدد"} • ${item.frameId ?: "—"} • ${item.frameUrl ?: "عنوان المستند غير متاح"}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text(
-                                                    "Parent frame: ${item.parentFrameId ?: "—"} • Frame origin: ${item.frameOrigin ?: "—"}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text(
-                                                    "Cookies: ${if (item.cookies.isBlank()) "—" else "متاحة لهذا الطلب"}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text(
-                                                    "Custom headers: ${item.customHeaders.keys.sorted().joinToString().ifBlank { "—" }}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
+                                                SelectionContainer {
+                                                    Column(Modifier.fillMaxWidth()) {
+                                                        listOf(
+                                                            "URL: ${item.url}",
+                                                            "Referer: ${item.referer.ifBlank { "—" }}",
+                                                            "Origin: ${item.origin.ifBlank { "—" }}",
+                                                            "User-Agent: ${item.userAgent.ifBlank { "—" }}",
+                                                            "Cookie: ${item.cookies.ifBlank { "—" }}",
+                                                            "Frame ID: ${item.frameId ?: "—"}",
+                                                            "Parent frame ID: ${item.parentFrameId ?: "—"}",
+                                                            "Frame URL: ${item.frameUrl ?: "—"}",
+                                                            "Frame origin: ${item.frameOrigin ?: "—"}",
+                                                            "Main frame: ${item.frameIsMainFrame?.toString() ?: "—"}",
+                                                            "HLS master: ${item.playlistParentUrl ?: "—"}"
+                                                        ).forEach { line ->
+                                                            Text(line, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+                                                        }
+                                                        item.customHeaders.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (name, value) ->
+                                                            Text("$name: $value", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+                                                        }
+                                                    }
+                                                }
+                                                Text("انسخ بيانات الطلب مع أمر ffplay. يختلف دعم الرؤوس بين المشغلات الخارجية.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }
@@ -349,7 +369,9 @@ private fun CapturedMediaPlaybackDialog(
         buildMap {
             media.referer.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
             media.userAgent.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+            media.origin.takeIf { it.isNotBlank() }?.let { put("Origin", it) }
             media.cookies.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+            media.customHeaders.forEach { (name, value) -> put(name, value) }
         }
     }
     var playbackError by remember(media.url) { mutableStateOf<String?>(null) }

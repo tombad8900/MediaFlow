@@ -302,3 +302,13 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Popup test evidence from the earlier report is withdrawn as inconclusive: the screenshots for steps 3 and 4 were from ordinary Chrome, not MediaFlow. Popup behavior remains unverified; do not change popup code based on that report.
 - Current approved fix in this task is visual only: make the browser screen background opaque so underlying screen titles do not show through around/behind the URL field. Implementation commit: `3eb405c63d657996bc116cbbd24b98fc1aa44954`; CI run `47568394497` was in progress when recorded.
 - No Batch 2 work started.
+
+
+## 2026-12-06 — Step 3b: captured-media list quality
+
+- Status: جاري; source changes prepared on `chatgpt/webhook-mediaflow-batch1`; final CI and device verification pending.
+- Scope: per-frame normalized URL deduplication with in-place refresh updates; suppress classified `.ts`, `.m4s`, and `.aac` media segments; associate HLS child playlists with a same-frame captured master when the child request Referer matches; selectable LTR technical details; larger scrollable list; Copy URL/Referer/Origin/User-Agent/cookies/custom headers plus one-line ffplay command.
+- Changed: `WebsiteBrowserScreen.kt`; added `BrowserCapturedMediaPolicy.kt` and `BrowserCapturedMediaPolicyTest.kt`.
+- Preserved: `mediaType(url, headers)` and Accept-header classification; no DRM/protection detection or labels; no signing-key, token-renewal, bypass, license, key-extraction or decryption changes.
+- Verification: JVM tests added; CI and device checks pending. HLS association is Referer-based and does not parse playlist bodies. External-player header support varies; no VLC hint added.
+- Complete: No.

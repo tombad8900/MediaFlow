@@ -79,3 +79,9 @@ The five features are reimplemented and connected, but none is marked phone-test
 ## Coverage rule
 
 This inventory is provisional until the full decompiled APK, all app-owned classes, resources, manifest, and reachable call paths have been inspected. Add rows as new capabilities are discovered. No row may be deleted merely because it is inconvenient or unconventional. Any proposed behavior change requires purpose analysis and explicit user approval.
+
+## Step 3b — MediaFlow browser capture list quality (2026-12-06)
+
+- Status: source implementation prepared; CI and device verification pending.
+- Added per-frame deduplication, suppression of classified media segments, Referer-based HLS child playlist association, selectable LTR request details and copyable playback headers/ffplay command.
+- This is MediaFlow browser-capture UI work, not a claim of Web Hook feature parity.
