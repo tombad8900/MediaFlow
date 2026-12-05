@@ -1,6 +1,5 @@
 package com.tombad8900.mediaflow.ui.player
 
-import android.graphics.Bitmap
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -45,6 +44,12 @@ import com.tombad8900.mediaflow.data.MediaFlowRepository
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
+import org.mlm.adblock.RequestTypeMapper
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Navy = Color(0xFF142536)
 private val Teal = Color(0xFF087F83)
@@ -60,6 +65,9 @@ fun MediaPlayerScreen(
     val players by repository.players.observeForTitle(title.id).collectAsState(initial = emptyList())
     var selectedUrl by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
     var selectedPlayerPage by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
+    var filterSetupDone by remember(title.id) { mutableStateOf(false) }
+    var filterEngineReady by remember(title.id) { mutableStateOf(false) }
+    var filterRetry by remember(title.id) { mutableStateOf(0) }
     val playable = players.filter { !it.mediaUrl.isNullOrBlank() }
     val playerPages = players.filter { it.playerPageUrl.isNotBlank() }
 
@@ -67,6 +75,20 @@ fun MediaPlayerScreen(
     DisposableEffect(exoPlayer) {
         onDispose { exoPlayer.release() }
     }
+    LaunchedEffect(selectedPlayerPage, filterRetry) {
+        val page = selectedPlayerPage
+        if (page == null) {
+            filterSetupDone = false
+            filterEngineReady = false
+        } else {
+            filterSetupDone = false
+            filterEngineReady = withContext(Dispatchers.IO) {
+                BraveFilterManager.ensureReady(context)
+            }
+            filterSetupDone = true
+        }
+    }
+
     LaunchedEffect(selectedUrl) {
         val url = selectedUrl
         if (!url.isNullOrBlank()) {
@@ -96,18 +118,28 @@ fun MediaPlayerScreen(
         if (pageUrl != null) {
             Text("تشغيل صفحة المشغل", style = MaterialTheme.typography.titleMedium, color = Navy)
             Spacer(Modifier.height(8.dp))
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(430.dp),
-                factory = { viewContext ->
-                    createPlayerWebView(viewContext, pageUrl)
-                },
-                update = { view ->
-                    if (view.tag != pageUrl) {
-                        view.tag = pageUrl
-                        view.loadUrl(pageUrl)
-                    }
+            if (!filterSetupDone) {
+                Text("تهيئة قوائم Brave لحجب الإعلانات والمتتبعات...", color = Muted)
+            } else {
+                if (!filterEngineReady) {
+                    Text("تعذر تحميل قوائم Brave حاليًا؛ سيعمل الحجب الاحتياطي.", color = Muted)
+                    OutlinedButton(onClick = { filterRetry++ }) { Text("إعادة محاولة تحميل القوائم") }
+                } else {
+                    Text("حماية Brave مفعّلة", color = Teal, style = MaterialTheme.typography.bodySmall)
                 }
-            )
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(430.dp),
+                    factory = { viewContext ->
+                        createPlayerWebView(viewContext, pageUrl)
+                    },
+                    update = { view ->
+                        if (view.tag != pageUrl) {
+                            view.tag = pageUrl
+                            view.loadUrl(pageUrl)
+                        }
+                    }
+                )
+            }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { selectedPlayerPage = null }) { Text("إغلاق المشغل") }
             Spacer(Modifier.height(14.dp))
@@ -205,6 +237,7 @@ private fun PlayerPageCard(
 
 private fun createPlayerWebView(context: android.content.Context, initialUrl: String): WebView {
     val initialHost = runCatching { java.net.URI(initialUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+    val pageUrl = AtomicReference(initialUrl)
     return WebView(context).apply {
         tag = initialUrl
         settings.javaScriptEnabled = true
@@ -224,13 +257,59 @@ private fun createPlayerWebView(context: android.content.Context, initialUrl: St
                 if (request.isForMainFrame) {
                     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
                     val allowed = host == initialHost || host.endsWith(".$initialHost") || initialHost.endsWith(".$host")
+                    if (allowed) pageUrl.set(uri.toString())
                     return !allowed
                 }
                 return false
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                if (!url.isNullOrBlank()) {
+                    pageUrl.set(url)
+                    val target = view ?: return
+                    thread(isDaemon = true, name = "MediaFlowCosmetics") {
+                        val cosmetic = BraveFilterManager.cosmeticResources(url) ?: return@thread
+                        val css = JSONObject.quote(cosmetic.css())
+                        val js = JSONObject.quote(cosmetic.js)
+                        target.post {
+                            target.evaluateJavascript(
+                                "(function(){try{var c=$css;if(c){var s=document.createElement('style');s.textContent=c;(document.head||document.documentElement).appendChild(s);}var j=$js;if(j){(0,eval)(j);}}catch(e){}})();",
+                                null
+                            )
+                        }
+                    }
+                }
+            }
+
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val host = request?.url?.host?.lowercase(Locale.ROOT) ?: return null
+                val uri = request?.url ?: return null
+                val url = uri.toString()
+                val accept = request.requestHeaders["Accept"].orEmpty()
+                val requestType = if (request.isForMainFrame) {
+                    "document"
+                } else {
+                    RequestTypeMapper.from(uri, accept)
+                }
+                val decision = BraveFilterManager.check(url, pageUrl.get(), requestType)
+                if (decision?.matched == true) {
+                    BraveFilterManager.redirectResponse(decision)?.let { return it }
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        204,
+                        "No Content",
+                        emptyMap(),
+                        java.io.ByteArrayInputStream(ByteArray(0))
+                    )
+                }
+                if (decision != null) return null
+
+                val isMedia = requestType == "media" ||
+                    listOf(".m3u8", ".mpd", ".mp4", ".m4v", ".webm", ".mp3", ".m4a", ".aac", ".ts")
+                        .any { uri.path.orEmpty().lowercase(Locale.ROOT).endsWith(it) }
+                if (isMedia) return null
+
+                val host = uri.host?.lowercase(Locale.ROOT) ?: return null
                 if (BLOCKED_AD_HOSTS.any { host == it || host.endsWith(".$it") }) {
                     return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                 }
