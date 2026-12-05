@@ -124,17 +124,22 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             )
         }
         val mediaCandidates = candidates.filter { it.kind == "media" }
+        val playerPageCandidates = candidates.filter { it.kind == "player_page" }
         val sampleCount = mediaCandidates.count { SampleHeuristic.isLikelySample(mediaFormat(it.url), it.sizeBytes) }
         val allSamples = mediaCandidates.isNotEmpty() && sampleCount == mediaCandidates.size
+        val directMediaSaved = titlePlayers.count { it.mediaUrl != null }
+        val savedPlayerPages = titlePlayers.count { it.format == "embedded" }
+        val safeMediaCandidates = mediaCandidates.count { !hasSensitiveQuery(it.url) }
         logDiagnostic(
-            if (candidates.isEmpty() || allSamples) "WARNING" else "SUCCESS",
+            if (directMediaSaved == 0 || allSamples) "WARNING" else "SUCCESS",
             "PLAYER",
             when {
                 candidates.isEmpty() -> "فحص مشغلات عمل واحد: بلا نتائج"
+                directMediaSaved == 0 -> "عُثر على صفحات مشغلات فقط دون رابط وسائط مباشر صالح للاختبار"
                 allSamples -> "فحص مشغلات عمل واحد: الروابط المستخرجة تبدو مقاطع قصيرة (عينات) وليست العمل الكامل"
-                else -> "اكتمل فحص مشغلات عمل واحد"
+                else -> "اكتمل استخراج روابط وسائط مباشرة"
             },
-            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; likelySamples=$sampleCount; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
+            "titleId=${title.id}; candidates=${candidates.size}; mediaCandidates=${mediaCandidates.size}; playerPageCandidates=${playerPageCandidates.size}; safeMediaCandidates=$safeMediaCandidates; directMediaSaved=$directMediaSaved; savedPlayerPages=$savedPlayerPages; savedPlayers=${titlePlayers.size}; likelySamples=$sampleCount; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
         )
         return exported.displayPath
     }
@@ -144,6 +149,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         val titleId: Long,
         val titleName: String,
         val candidates: Int,
+        val mediaCandidates: Int,
+        val playerPageCandidates: Int,
+        val directMediaSaved: Int,
         val savedPlayers: Int,
         val durationSec: Double,
         val filePath: String?,
@@ -172,10 +180,11 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         val savedPlayers = players.findForTitle(title.id).size
         val durationSec = (System.currentTimeMillis() - startedAt) / 1000.0
         logDiagnostic(
-            if (result.candidates.isEmpty()) "WARNING" else "SUCCESS",
+            if (players.findForTitle(title.id).none { it.mediaUrl != null }) "WARNING" else "SUCCESS",
             "PLAYER_EXTRACT",
             "سطر قبول استخراج عمل",
-            "titleId=${title.id}; candidates=${result.candidates.size}; savedPlayers=$savedPlayers; " +
+            "titleId=${title.id}; candidates=${result.candidates.size}; mediaCandidates=${result.candidates.count { it.kind == "media" }}; " +
+                "playerPageCandidates=${result.candidates.count { it.kind == "player_page" }}; directMediaSaved=${players.findForTitle(title.id).count { it.mediaUrl != null }}; savedPlayers=$savedPlayers; " +
                 "durationSec=${"%.1f".format(java.util.Locale.US, durationSec)}; method=${result.method}; " +
                 "file=${filePath ?: "none"}; ${result.detail}"
         )
@@ -183,6 +192,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             titleId = title.id,
             titleName = title.title,
             candidates = result.candidates.size,
+            mediaCandidates = result.candidates.count { it.kind == "media" },
+            playerPageCandidates = result.candidates.count { it.kind == "player_page" },
+            directMediaSaved = players.findForTitle(title.id).count { it.mediaUrl != null },
             savedPlayers = savedPlayers,
             durationSec = durationSec,
             filePath = filePath,
