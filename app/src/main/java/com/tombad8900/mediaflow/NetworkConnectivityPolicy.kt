@@ -1,6 +1,6 @@
 package com.tombad8900.mediaflow
 
-/** Pure connectivity gate shared by Android network callbacks and JVM tests. */
+/** Mirrors Web Hook's connected-network check using Android's INTERNET capability. */
 internal object NetworkConnectivityPolicy {
     fun isOnline(hasInternetCapability: Boolean): Boolean = hasInternetCapability
 }
