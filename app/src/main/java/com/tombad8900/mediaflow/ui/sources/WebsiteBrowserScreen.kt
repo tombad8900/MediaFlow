@@ -54,6 +54,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.window.Dialog
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
 import java.net.URI
 
 private data class CapturedMediaRequest(
@@ -63,6 +66,13 @@ private data class CapturedMediaRequest(
     val referer: String,
     val userAgent: String,
     val cookies: String,
+    val origin: String,
+    val frameId: String?,
+    val frameIsMainFrame: Boolean?,
+    val parentFrameId: String?,
+    val frameUrl: String?,
+    val frameOrigin: String?,
+    val customHeaders: Map<String, String>,
 )
 
 @Composable
@@ -84,7 +94,9 @@ fun WebsiteBrowserScreen(
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
         mainHandler.post {
-            val existingIndex = capturedMedia.indexOfFirst { it.url == item.url }
+            val existingIndex = capturedMedia.indexOfFirst {
+                it.url == item.url && it.frameUrl == item.frameUrl && it.referer == item.referer
+            }
             if (existingIndex >= 0) capturedMedia[existingIndex] = item
             else capturedMedia.add(item)
         }
@@ -223,8 +235,21 @@ fun WebsiteBrowserScreen(
                                                     "User-Agent: ${item.userAgent.ifBlank { "—" }}",
                                                     style = MaterialTheme.typography.bodySmall
                                                 )
+                                                Text("Origin: ${item.origin.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
+                                                Text(
+                                                    "Frame: ${if (item.frameIsMainFrame == true) "الرئيسي" else if (item.frameIsMainFrame == false) "فرعي" else "غير محدد"} • ${item.frameId ?: "—"} • ${item.frameUrl ?: "عنوان المستند غير متاح"}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    "Parent frame: ${item.parentFrameId ?: "—"} • Frame origin: ${item.frameOrigin ?: "—"}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
                                                 Text(
                                                     "Cookies: ${if (item.cookies.isBlank()) "—" else "متاحة لهذا الطلب"}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    "Custom headers: ${item.customHeaders.keys.sorted().joinToString().ifBlank { "—" }}",
                                                     style = MaterialTheme.typography.bodySmall
                                                 )
                                             }
@@ -438,20 +463,7 @@ private fun createBrowserWebView(
                 popup.settings.setSupportMultipleWindows(true)
                 val popupUserAgent = popup.settings.userAgentString
                 popup.webChromeClient = this
-                popup.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        val uri = request?.url ?: return true
-                        return uri.scheme != "http" && uri.scheme != "https"
-                    }
-
-                    override fun shouldInterceptRequest(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): WebResourceResponse? {
-                        inspectMediaRequest(request, popupUserAgent, onMediaRequest)
-                        return null
-                    }
-                }
+                installMediaObservation(popup, popupUserAgent, onMediaRequest)
                 val transport = message.obj as? WebView.WebViewTransport ?: return false
                 transport.webView = popup
                 onPopupCreated(popup)
@@ -460,22 +472,7 @@ private fun createBrowserWebView(
             }
         }
         val browserUserAgent = settings.userAgentString
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val uri = request?.url ?: return true
-                val scheme = uri.scheme?.lowercase()
-                if (scheme == "http" || scheme == "https") return false
-                return true
-            }
-
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                inspectMediaRequest(request, browserUserAgent, onMediaRequest)
-                return null
-            }
-        }
+        installMediaObservation(this, browserUserAgent, onMediaRequest)
         setDownloadListener(DownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
                 onDownload(url)
@@ -484,29 +481,139 @@ private fun createBrowserWebView(
     }
 }
 
+private const val BROWSER_FRAME_BRIDGE_NAME = "MediaFlowObserver"
+
+private const val BROWSER_FRAME_OBSERVER = """
+(() => {
+  if (window.__mediaFlowFrameObserverInstalled || !window.MediaFlowObserver) return;
+  window.__mediaFlowFrameObserverInstalled = true;
+  const frameId = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : ("mf-" + Math.random().toString(36).slice(2) + Date.now().toString(36));
+  let parentFrameId = null;
+  const publish = () => {
+    try {
+      window.MediaFlowObserver.postMessage(JSON.stringify({
+        frameId: frameId,
+        parentFrameId: parentFrameId,
+        documentUrl: String(location.href),
+        documentReferrer: String(document.referrer || "")
+      }));
+    } catch (_) {}
+  };
+  window.addEventListener("message", event => {
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.__mediaFlowFrameHello === true && typeof data.frameId === "string") {
+      try {
+        event.source.postMessage({
+          __mediaFlowFrameParent: true,
+          childFrameId: data.frameId,
+          parentFrameId: frameId
+        }, "*");
+      } catch (_) {}
+    } else if (data.__mediaFlowFrameParent === true && data.childFrameId === frameId) {
+      parentFrameId = String(data.parentFrameId || "") || null;
+      publish();
+    }
+  });
+  if (window !== window.top) {
+    try { window.parent.postMessage({__mediaFlowFrameHello: true, frameId: frameId}, "*"); } catch (_) {}
+  }
+  publish();
+  window.addEventListener("pageshow", publish);
+  window.addEventListener("popstate", publish);
+  window.addEventListener("hashchange", publish);
+})();
+"""
+
+private fun installMediaObservation(
+    webView: WebView,
+    userAgentFallback: String,
+    onMediaRequest: (CapturedMediaRequest) -> Unit
+) {
+    val frameContexts = BrowserFrameContextRegistry()
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    ) {
+        runCatching {
+            WebViewCompat.addWebMessageListener(
+                webView,
+                BROWSER_FRAME_BRIDGE_NAME,
+                setOf("*")
+            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                runCatching {
+                    val payload = JSONObject(message.data)
+                    val documentUrl = payload.optString("documentUrl")
+                    val frameId = payload.optString("frameId")
+                    if (documentUrl.startsWith("https://") || documentUrl.startsWith("http://")) {
+                        frameContexts.record(
+                            BrowserFrameContext(
+                                frameId = frameId,
+                                parentFrameId = payload.optString("parentFrameId").takeIf { it.isNotBlank() },
+                                documentUrl = documentUrl,
+                                documentOrigin = sourceOrigin.toString(),
+                                isMainFrame = isMainFrame
+                            )
+                        )
+                    }
+                }
+            }
+            WebViewCompat.addDocumentStartJavaScript(webView, BROWSER_FRAME_OBSERVER, setOf("*"))
+        }
+    }
+
+    webView.webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val uri = request?.url ?: return true
+            val scheme = uri.scheme?.lowercase()
+            return scheme != "http" && scheme != "https"
+        }
+
+        override fun shouldInterceptRequest(
+            view: WebView?,
+            request: WebResourceRequest?
+        ): WebResourceResponse? {
+            inspectMediaRequest(request, userAgentFallback, frameContexts, onMediaRequest)
+            return null
+        }
+    }
+}
+
 private fun inspectMediaRequest(
     request: WebResourceRequest?,
     userAgentFallback: String,
+    frameContexts: BrowserFrameContextRegistry,
     onMediaRequest: (CapturedMediaRequest) -> Unit
 ) {
     request ?: return
     val url = request.url.toString()
     val headers = request.requestHeaders
-    val type = BrowserMediaRequestClassifier.mediaType(url) ?: return
+    val type = BrowserMediaRequestClassifier.mediaType(url, headers) ?: return
     fun header(name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
+    val frame = frameContexts.resolve(header("Referer"), header("Origin"), request.isForMainFrame)
+    val referer = header("Referer")?.takeIf { it.isNotBlank() } ?: frame?.documentUrl.orEmpty()
+    val origin = header("Origin")?.takeIf { it.isNotBlank() } ?: frame?.documentOrigin.orEmpty()
     val cookies = header("Cookie")?.takeIf { it.isNotBlank() }
         ?: runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
     val host = runCatching { URI(url).host }.getOrNull() ?: request.url.host.orEmpty()
     onMediaRequest(
         CapturedMediaRequest(
-                host = host,
-                url = url,
-                type = type,
-                referer = header("Referer").orEmpty(),
-                userAgent = header("User-Agent")?.takeIf { it.isNotBlank() } ?: userAgentFallback,
-                cookies = cookies
+            host = host,
+            url = url,
+            type = type,
+            referer = referer,
+            userAgent = header("User-Agent")?.takeIf { it.isNotBlank() } ?: userAgentFallback,
+            cookies = cookies,
+            origin = origin,
+            frameId = frame?.frameId,
+            frameIsMainFrame = frame?.isMainFrame,
+            parentFrameId = frame?.parentFrameId,
+            frameUrl = frame?.documentUrl,
+            frameOrigin = frame?.documentOrigin,
+            customHeaders = BrowserRequestHeaderPolicy.safeCustomHeaders(headers)
         )
     )
 }
