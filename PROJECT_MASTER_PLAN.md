@@ -528,3 +528,16 @@ Requirements:
 ## 23. Listing Page Classification
 
 The generic metadata extractor must distinguish individual title/detail pages from listing routes. Pages whose path identifies a category, genre, latest/popular/upcoming collection, search, archive, or general TV-series listing must not be stored as individual movie or series records merely because their URL slug contains words such as "movie", "film", "series", or their Arabic equivalents. Keep this rule route-based and site-independent; do not add hardcoded selectors for individual test websites. Verify it against both movie/series detail URLs and category/listing URLs before treating the extractor as stable.
+
+
+## Web Hook continuity records
+
+The following files are the required continuity record for the Web Hook integration. Read them before each work session and update them after each meaningful implementation or verification:
+- MASTER_TASKS.md — current task, exact progress, failures, lessons and resume point.
+- WEBHOOK_FEATURE_PARITY.md — original capability inventory and per-feature parity state.
+- INTEGRATION_MAP.md — original-to-target code mapping, transfer method, callers and evidence.
+- PRESERVATION_RULES.md — no-removal/no-behavior-change rules and approval gates.
+- CHANGELOG.md — chronological commits, CI/device tests, outcomes and remaining differences.
+- WEBHOOK_PRESERVATION_AUDIT.md — static reverse-engineering findings and evidence limitations.
+
+A feature is complete only when its behavior is connected to the real MediaFlow workflow and the defined parity tests pass. A build or copied file alone is not parity evidence.
