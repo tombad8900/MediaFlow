@@ -14,11 +14,16 @@ internal object PlayerNavigationPolicy {
         "scorecardresearch.com", "quantserve.com", "clarity.ms", "mc.yandex.ru"
     )
 
+    fun isBlockedHost(host: String): Boolean {
+        val normalized = host.lowercase(Locale.ROOT)
+        return blockedHostSuffixes.any { normalized == it || normalized.endsWith(".$it") }
+    }
+
     fun isAllowedHop(url: String, visited: Set<String>, hops: Int, maxHops: Int): Boolean {
         if (hops >= maxHops || url in visited) return false
         val uri = parseHttpUri(url) ?: return false
         val host = uri.host.lowercase(Locale.ROOT)
-        return blockedHostSuffixes.none { host == it || host.endsWith(".$it") }
+        return !isBlockedHost(host)
     }
 
     fun isAllowedMainFrameNavigation(url: String, rootHost: String, observedPlayerPages: Set<String>): Boolean {
