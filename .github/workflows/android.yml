@@ -1,0 +1,49 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - today/mediaflow-core-rebuild
+      - chatgpt/webhook-mediaflow-foundation
+      - chatgpt/webhook-mediaflow-batch1
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install latest Android cmdline-tools
+        run: |
+          curl -sL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          cd "$ANDROID_HOME/cmdline-tools" && unzip -q /tmp/cmdtools.zip && mv cmdline-tools latest
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8.1"
+
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --console=plain
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --console=plain --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediaflow-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
