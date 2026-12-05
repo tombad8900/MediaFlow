@@ -40,12 +40,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.tombad8900.mediaflow.data.MediaFlowRepository
 import com.tombad8900.mediaflow.data.PlayerBatchController
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
 import com.tombad8900.mediaflow.scanner.PlayerExtractionEngine
-import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -63,6 +64,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
     var scanningSourceId by remember { mutableStateOf<Long?>(null) }
     var probing by remember { mutableStateOf(false) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
+    var showBrowser by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val engine = remember { PlayerExtractionEngine(context.applicationContext) }
 
@@ -138,12 +140,21 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
             color = Muted
         )
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { showAddDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Text("إضافة موقع")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { showAddDialog = true },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("إضافة موقع")
+            }
+            Button(
+                onClick = { showBrowser = true },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("فتح المتصفح")
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -280,6 +291,21 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
         )
     }
 }
+
+    if (showBrowser) {
+        Dialog(
+            onDismissRequest = { showBrowser = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WebsiteBrowserScreen(
+                onBack = { showBrowser = false },
+                onDiagnostic = { event, details ->
+                    appScope.launch { repository.logDiagnostic("INFO", "BROWSER", event, details) }
+                }
+            )
+        }
+    }
+
 
 @Composable
 private fun BatchCard(
@@ -466,15 +492,15 @@ private fun SourceEditorDialog(
                 enabled = !saving,
                 onClick = {
                     val cleanName = name.trim()
-                    val cleanUrl = url.trim()
+                    val normalizedUrl = WebsiteUrlNormalizer.normalize(url)
                     when {
                         cleanName.isEmpty() -> error = "اكتب اسم الموقع."
-                        !isValidHttpUrl(cleanUrl) -> error = "أدخل رابطًا صحيحًا يبدأ بـ http:// أو https://."
+                        normalizedUrl == null -> error = "أدخل رابط HTTP أو HTTPS صالحًا."
                         else -> scope.launch {
                             saving = true
                             error = null
                             try {
-                                if (onSave(cleanName, cleanUrl)) onDismiss()
+                                if (onSave(cleanName, normalizedUrl)) onDismiss()
                                 else error = "هذا الرابط مضاف بالفعل."
                             } catch (_: Exception) {
                                 error = "تعذر حفظ الموقع. تحقق من البيانات ثم حاول مجددًا."
@@ -494,9 +520,3 @@ private fun SourceEditorDialog(
     )
 }
 
-private fun isValidHttpUrl(value: String): Boolean = runCatching {
-    val uri = URI(value)
-    (uri.scheme.equals("http", ignoreCase = true) ||
-        uri.scheme.equals("https", ignoreCase = true)) &&
-        !uri.host.isNullOrBlank()
-}.getOrDefault(false)
