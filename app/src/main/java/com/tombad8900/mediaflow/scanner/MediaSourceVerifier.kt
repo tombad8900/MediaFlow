@@ -29,7 +29,8 @@ object MediaSourceClassifier {
     fun assess(url: String, evidence: MediaProbeEvidence?, failureReason: String? = null): MediaAssessment {
         val format = formatFrom(url, evidence?.contentType)
         if (evidence == null) {
-            return MediaAssessment(ExtractionStatus.UNPLAYABLE, format, failureReason ?: "probe_failed")
+            val reason = if (format == null) "unsupported_media_type" else failureReason ?: "probe_failed"
+            return MediaAssessment(ExtractionStatus.UNPLAYABLE, format, reason)
         }
         if (format == null) return MediaAssessment(ExtractionStatus.UNPLAYABLE, reason = "unsupported_media_type")
         if (evidence.httpStatus != 200 && evidence.httpStatus != 206) {
