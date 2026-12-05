@@ -30,7 +30,10 @@ class PlayerExtractionEngine(
                 PlayerExtractionResult(emptyList(), "webview-error", it.message?.take(200) ?: "WebView failure")
             }
         if (webViewResult.candidates.any { it.kind == "media" } || httpResult.candidates.isEmpty()) {
-            return webViewResult
+            // Keep the HTTP attempt visible in the acceptance log line.
+            return webViewResult.copy(
+                detail = "http=${httpResult.method}:${httpResult.candidates.size}c; " + webViewResult.detail
+            )
         }
         // The WebView found nothing new; keep the HTTP references instead of dropping them.
         return httpResult.copy(detail = httpResult.detail + "; webview=" + webViewResult.detail)

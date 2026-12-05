@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tombad8900.mediaflow.data.MediaFlowDatabase
+import com.tombad8900.mediaflow.BuildConfig
 import com.tombad8900.mediaflow.data.MediaFlowRepository
 import com.tombad8900.mediaflow.ui.sources.SourcesScreen
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
@@ -101,7 +102,7 @@ private fun MediaFlowApp() {
             var showDiagnostics by rememberSaveable { mutableStateOf(false) }
             val appScope = rememberCoroutineScope()
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                repository.logDiagnostic("INFO", "APP", "بدأ تشغيل MediaFlow", "version=0.1.0")
+                repository.logDiagnostic("INFO", "APP", "بدأ تشغيل MediaFlow", "version=${BuildConfig.VERSION_NAME}; versionCode=${BuildConfig.VERSION_CODE}")
             }
             val selectedDestination = MainDestination.valueOf(destination)
 
@@ -295,6 +296,7 @@ private fun SettingsScreen(onOpenDiagnostics: () -> Unit) {
         SettingsRow("المتصفح والمشاهدة", "خيارات فتح صفحات المشغلات وتشغيل الوسائط")
         SettingsRow("حجب الإعلانات", "إعدادات التصفية واستثناء المواقع")
         SettingsRow("النسخ الاحتياطي", "حفظ المكتبة المحلية واستعادتها")
+        SettingsRow("إصدار التطبيق", "${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})")
         Card(
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             shape = RoundedCornerShape(16.dp),
