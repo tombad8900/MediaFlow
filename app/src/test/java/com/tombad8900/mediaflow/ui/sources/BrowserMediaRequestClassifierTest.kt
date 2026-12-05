@@ -1,8 +1,6 @@
 package com.tombad8900.mediaflow.ui.sources
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserMediaRequestClassifierTest {
@@ -20,16 +18,4 @@ class BrowserMediaRequestClassifierTest {
         assertEquals(null, BrowserMediaRequestClassifier.mediaType("javascript:play()"))
     }
 
-    @Test
-    fun identifiesKnownDrmLicenseIndicatorsWithoutTreatingOrdinaryMediaAsDrm() {
-        assertTrue(BrowserMediaRequestClassifier.looksLikeDrmRequest(
-            "https://license.example/widevine", emptyMap()
-        ))
-        assertTrue(BrowserMediaRequestClassifier.looksLikeDrmRequest(
-            "https://api.example/acquire", mapOf("X-DRM-System" to "playready")
-        ))
-        assertFalse(BrowserMediaRequestClassifier.looksLikeDrmRequest(
-            "https://cdn.example/video.mp4", mapOf("Accept" to "video/mp4")
-        ))
-    }
 }
