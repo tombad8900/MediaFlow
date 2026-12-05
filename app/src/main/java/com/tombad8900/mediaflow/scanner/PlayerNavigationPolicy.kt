@@ -26,6 +26,20 @@ internal object PlayerNavigationPolicy {
         return !isBlockedHost(host)
     }
 
+    /**
+     * Safe diagnostic label for a rejected navigation. Only the host (or scheme
+     * when no host exists) and a fixed reason are retained; paths, queries,
+     * fragments, user-info, cookies and tokens are never copied to diagnostics.
+     */
+    fun describeBlockedNavigation(url: String, reason: String): String {
+        val uri = runCatching { URI(url) }.getOrNull()
+        val host = uri?.host?.lowercase(Locale.ROOT)
+        val target = if (!host.isNullOrBlank()) "host=$host"
+            else "scheme=" + (uri?.scheme?.lowercase(Locale.ROOT) ?: "unknown")
+        val safeReason = reason.take(64).filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        return "$target; reason=${safeReason.ifBlank { "unspecified" }}"
+    }
+
     fun isAllowedMainFrameNavigation(url: String, rootHost: String, observedPlayerPages: Set<String>): Boolean {
         val uri = parseHttpUri(url) ?: return false
         fun canonical(host: String) = host.lowercase(Locale.ROOT).removePrefix("www.")

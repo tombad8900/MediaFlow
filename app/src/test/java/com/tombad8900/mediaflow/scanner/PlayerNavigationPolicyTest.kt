@@ -17,6 +17,29 @@ class PlayerNavigationPolicyTest {
         ))
     }
 
+    @Test fun `blocked navigation diagnostics retain host and reason but strip path and query`() {
+        val label = PlayerNavigationPolicy.describeBlockedNavigation(
+            "https://embed.example.test/redirect?token=secret-value&session=private#fragment",
+            "unobserved_external_main_frame"
+        )
+        assertTrue(label.contains("host=embed.example.test"))
+        assertTrue(label.contains("reason=unobserved_external_main_frame"))
+        assertFalse(label.contains("redirect"))
+        assertFalse(label.contains("secret-value"))
+        assertFalse(label.contains("private"))
+        assertFalse(label.contains("?"))
+    }
+
+    @Test fun `blocked non http navigation diagnostics retain scheme only`() {
+        val label = PlayerNavigationPolicy.describeBlockedNavigation(
+            "intent://open#Intent;S.browser_fallback_url=https%3A%2F%2Fsecret.test;end",
+            "unsupported_scheme"
+        )
+        assertTrue(label.contains("scheme=intent"))
+        assertTrue(label.contains("reason=unsupported_scheme"))
+        assertFalse(label.contains("secret.test"))
+    }
+
     @Test fun `same site and its subdomains remain allowed`() {
         assertTrue(PlayerNavigationPolicy.isAllowedMainFrameNavigation(
             "https://www.site.test/watch", "site.test", emptySet()

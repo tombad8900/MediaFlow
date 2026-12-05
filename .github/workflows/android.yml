@@ -6,6 +6,7 @@ on:
       - main
       - today/mediaflow-core-rebuild
       - chatgpt/webhook-mediaflow-foundation
+      - chatgpt/webhook-mediaflow-batch1
   workflow_dispatch:
 
 jobs:

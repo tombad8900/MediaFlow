@@ -41,6 +41,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             val visitedPlayerPages = mutableSetOf(pageUrl)
             var blockedRequests = 0
             var blockedNavigations = 0
+            val blockedNavigationDetails = mutableListOf<String>()
             var probePending = false
             var activatedOnThisPage = false
             var activations = 0
@@ -50,6 +51,13 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             val handler = Handler(Looper.getMainLooper())
             val rootHost = hostOf(pageUrl)
             val webView = WebView(appContext)
+
+            fun recordBlockedNavigation(url: String, reason: String) {
+                blockedNavigations++
+                if (blockedNavigationDetails.size < 10) {
+                    blockedNavigationDetails += PlayerNavigationPolicy.describeBlockedNavigation(url, reason)
+                }
+            }
 
             fun complete(method: String, note: String) {
                 if (completed) return
@@ -63,6 +71,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             candidates = collected.values.toList().take(20),
                             method = method,
                             detail = "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
+                                "blockedNavigationDetails=${blockedNavigationDetails.joinToString(",").ifBlank { "none" }}; " +
                                 "hops=$hops; activations=$activations; lastActivation=$lastActivation; $note"
                         )
                     )
@@ -162,7 +171,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                     val url = request?.url ?: return false
                     val scheme = url.scheme?.lowercase(Locale.ROOT)
                     if (scheme != "http" && scheme != "https") {
-                        blockedNavigations++
+                        recordBlockedNavigation(url.toString(), "unsupported_scheme")
                         return true
                     }
                     // Permit a cross-host main-frame hop only when its exact URL
@@ -173,7 +182,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             url.toString(), rootHost, visitedPlayerPages
                         )
                     ) {
-                        blockedNavigations++
+                        recordBlockedNavigation(url.toString(), "unobserved_external_main_frame")
                         return true
                     }
                     return false
