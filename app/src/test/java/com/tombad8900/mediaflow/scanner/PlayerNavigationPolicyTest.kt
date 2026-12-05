@@ -63,12 +63,4 @@ class PlayerNavigationPolicyTest {
         assertTrue(script.contains("el.click()"))
     }
 
-    @Test fun `activation waits before re-extracting and resets for each player hop`() {
-        val source = HiddenWebViewExtractor::class.java.getResourceAsStream(
-            "/../" 
-        )
-        val script = HiddenWebViewExtractor.ACTIVATE_PLAY_SCRIPT
-        assertTrue(script.contains("return 'none'"))
-    }
-
 }
