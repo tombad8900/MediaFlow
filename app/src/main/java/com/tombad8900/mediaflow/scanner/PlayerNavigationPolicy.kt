@@ -28,8 +28,9 @@ internal object PlayerNavigationPolicy {
 
     fun isAllowedMainFrameNavigation(url: String, rootHost: String, observedPlayerPages: Set<String>): Boolean {
         val uri = parseHttpUri(url) ?: return false
-        val host = uri.host.lowercase(Locale.ROOT)
-        val root = rootHost.lowercase(Locale.ROOT)
+        fun canonical(host: String) = host.lowercase(Locale.ROOT).removePrefix("www.")
+        val host = canonical(uri.host)
+        val root = canonical(rootHost)
         val sameSite = root.isNotBlank() && (host == root || host.endsWith(".$root"))
         return sameSite || url in observedPlayerPages
     }
