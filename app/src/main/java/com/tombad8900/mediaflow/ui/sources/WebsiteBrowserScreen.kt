@@ -56,7 +56,11 @@ fun WebsiteBrowserScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("متصفح المواقع", style = MaterialTheme.typography.titleLarge)
             OutlinedButton(onClick = onBack) { Text("رجوع") }
@@ -129,6 +133,7 @@ fun WebsiteBrowserScreen(
                     }
                 }
             )
+        }
         }
     }
 
