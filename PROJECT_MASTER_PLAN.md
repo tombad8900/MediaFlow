@@ -32,7 +32,7 @@ This changes the implementation strategy:
 - Keep Web Hook analysis and MediaFlow development in separate repositories.
 - Treat decompiled APK output as evidence, not as complete original source code; verify behavior through tests and device checks.
 - Maintain a capability-parity matrix and regression evidence for every preserved capability.
-- Unsafe or non-core behavior such as remote kill switches, trust-all TLS, broad cookie forwarding and unrestricted file access is not a capability that should be reproduced. Replace unsafe implementations with secure equivalents while preserving their legitimate user-facing purpose.
+- Do not remove, disable, narrow or replace any observed Web Hook behavior merely because it is unconventional or conflicts with general security preferences. First establish its purpose and verify its real-world use. Strengthen through better reliability, diagnostics, controls, compatibility and optional enhanced paths while retaining the original behavior and its use cases. Any removal or behavior change requires the user's explicit approval.
 
 ## 3. Core User Workflow
 
