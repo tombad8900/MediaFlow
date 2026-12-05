@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.window.Dialog
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
@@ -76,6 +83,9 @@ fun WebsiteBrowserScreen(
     var popupView by remember { mutableStateOf<WebView?>(null) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
     var drmDetected by remember { mutableStateOf(false) }
+    var capturedPanelExpanded by rememberSaveable { mutableStateOf(true) }
+    var expandedCapturedMediaUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val onMediaRequest: (BrowserMediaRequestEvent) -> Unit = { event ->
@@ -143,24 +153,115 @@ fun WebsiteBrowserScreen(
                 Spacer(Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text("الوسائط الملتقطة (${capturedMedia.size})", style = MaterialTheme.typography.titleSmall)
-                        if (drmDetected) {
-                            Text("محمي: رُصد طلب ترخيص أو مؤشر DRM. لم تتم محاولة فك الحماية.")
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(rememberScrollState())
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            capturedMedia.forEach { item ->
-                                Spacer(Modifier.height(8.dp))
-                                Text("${item.host} • ${item.type}", style = MaterialTheme.typography.labelLarge)
-                                Text(item.url, style = MaterialTheme.typography.bodySmall)
-                                Text("الحالة: ${if (item.isProtected) "محمي" else "لم تُرصد مؤشرات حماية"}", style = MaterialTheme.typography.bodySmall)
-                                Text("Referer: ${item.referer.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
-                                Text("User-Agent: ${item.userAgent.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
-                                Text("Cookies: ${item.cookies.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "الوسائط الملتقطة",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "${capturedMedia.size} عنصر",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { capturedPanelExpanded = !capturedPanelExpanded }) {
+                                Text(if (capturedPanelExpanded) "إخفاء" else "عرض")
+                            }
+                        }
+                        if (capturedPanelExpanded) {
+                            if (drmDetected) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "محمي: رُصد طلب ترخيص أو مؤشر DRM. لم تتم محاولة فك الحماية.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                capturedMedia.forEach { item ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(11.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surface
+                                        )
+                                    ) {
+                                        Column(Modifier.padding(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "${item.host} • ${item.type}",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        item.url,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 3
+                                                    )
+                                                    Text(
+                                                        if (item.isProtected) "محمي" else "لم تُرصد مؤشرات حماية",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (item.isProtected) MaterialTheme.colorScheme.error
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (!item.isProtected) {
+                                                    Button(
+                                                        onClick = { selectedCapturedMedia = item },
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    ) { Text("شغّل") }
+                                                }
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    expandedCapturedMediaUrl =
+                                                        if (expandedCapturedMediaUrl == item.url) null else item.url
+                                                }
+                                            ) {
+                                                Text(
+                                                    if (expandedCapturedMediaUrl == item.url) "إخفاء تفاصيل الطلب"
+                                                    else "تفاصيل الطلب"
+                                                )
+                                            }
+                                            if (expandedCapturedMediaUrl == item.url) {
+                                                Text(
+                                                    "Referer: ${item.referer.ifBlank { "—" }}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    "User-Agent: ${item.userAgent.ifBlank { "—" }}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    "Cookies: ${if (item.cookies.isBlank()) "—" else "متاحة لهذا الطلب"}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -232,6 +333,81 @@ fun WebsiteBrowserScreen(
                     }
                     AndroidView(modifier = Modifier.fillMaxSize(), factory = { popup }, update = {})
                 }
+            }
+        }
+    }
+
+    selectedCapturedMedia?.let { media ->
+        CapturedMediaPlaybackDialog(
+            media = media,
+            onDismiss = { selectedCapturedMedia = null }
+        )
+    }
+}
+
+@Composable
+private fun CapturedMediaPlaybackDialog(
+    media: CapturedMediaRequest,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val requestHeaders = remember(media.url, media.referer, media.userAgent, media.cookies) {
+        buildMap {
+            media.referer.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+            media.userAgent.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+            media.cookies.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+        }
+    }
+    val player = remember(media.url, requestHeaders) {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(requestHeaders)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+    }
+
+    androidx.compose.runtime.DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    androidx.compose.runtime.LaunchedEffect(player, media.url) {
+        player.setMediaItem(MediaItem.fromUri(media.url))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("مشغل MediaFlow", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(onClick = onDismiss) { Text("إغلاق") }
+                }
+                Spacer(Modifier.height(8.dp))
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(230.dp),
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            this.player = player
+                            useController = true
+                        }
+                    },
+                    update = { it.player = player }
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${media.host} • ${media.type}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
