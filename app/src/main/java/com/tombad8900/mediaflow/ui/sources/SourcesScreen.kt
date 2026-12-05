@@ -290,7 +290,6 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
             }
         )
     }
-}
 
     if (showBrowser) {
         Dialog(
@@ -305,7 +304,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
             )
         }
     }
-
+}
 
 @Composable
 private fun BatchCard(
