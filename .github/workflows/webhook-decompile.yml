@@ -1,0 +1,97 @@
+name: Web Hook APK decompile
+
+on:
+  push:
+    branches:
+      - webhook-decompile
+    paths:
+      - '.github/workflows/webhook-decompile.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout workflow branch
+        uses: actions/checkout@v4
+        with:
+          ref: webhook-decompile
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download and verify public APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            'https://raw.githubusercontent.com/tombad8900/WebHook-Android-Analysis/main/web-hook.apk' \
+            --output web-hook.apk
+          echo '89833af12d8b06329803cd6cefa7a2354c387869d3eee1019025b66993e0f864  web-hook.apk' | sha256sum --check -
+
+      - name: Download JADX
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            'https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip' \
+            --output /tmp/jadx.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+
+      - name: Decompile and record diagnostics
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/webhook-decompile
+          set +e
+          /tmp/jadx/bin/jadx --show-bad-code \
+            -d /tmp/webhook-decompile/decompiled web-hook.apk \
+            > /tmp/webhook-decompile/jadx-full.log 2>&1
+          JADX_EXIT=$?
+          set -e
+          printf '%s\n' "$JADX_EXIT" > /tmp/webhook-decompile/jadx-exit-code.txt
+          {
+            echo "JADX exit code: $JADX_EXIT"
+            echo
+            echo "Diagnostic lines mentioning errors or failures:"
+            grep -niE 'error|failed|failure|cannot|exception' /tmp/webhook-decompile/jadx-full.log || true
+          } > /tmp/webhook-decompile/jadx-failures.txt
+          echo "$JADX_EXIT" > /tmp/webhook-decompile/jadx-exit-code.txt
+          test -d /tmp/webhook-decompile/decompiled/sources
+          test -d /tmp/webhook-decompile/decompiled/resources
+          find /tmp/webhook-decompile/decompiled -type f | sort > /tmp/webhook-decompile/decompiled-files.txt
+          find /tmp/webhook-decompile/decompiled -type f | wc -l > /tmp/webhook-decompile/file-count.txt
+
+      - name: Publish decompile output on isolated output branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p webhook-decompile
+          cp -a /tmp/webhook-decompile/decompiled webhook-decompile/
+          cp /tmp/webhook-decompile/jadx-full.log webhook-decompile/
+          cp /tmp/webhook-decompile/jadx-failures.txt webhook-decompile/
+          cp /tmp/webhook-decompile/jadx-exit-code.txt webhook-decompile/
+          cp /tmp/webhook-decompile/decompiled-files.txt webhook-decompile/
+          cp /tmp/webhook-decompile/file-count.txt webhook-decompile/
+          cp web-hook.apk webhook-decompile/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin webhook-decompile-output
+          git switch webhook-decompile-output
+          git add webhook-decompile/
+          if git diff --cached --quiet; then
+            echo 'No decompile output changes to publish.'
+            exit 0
+          fi
+          git commit -m 'chore(webhook): publish verified JADX decompile'
+          git push origin HEAD:webhook-decompile-output
