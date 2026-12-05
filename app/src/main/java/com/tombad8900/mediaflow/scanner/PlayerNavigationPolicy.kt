@@ -1,0 +1,38 @@
+package com.tombad8900.mediaflow.scanner
+
+import java.net.URI
+import java.util.Locale
+
+/** Pure navigation policy shared by the hidden WebView and JVM tests. */
+internal object PlayerNavigationPolicy {
+    private val blockedHostSuffixes = listOf(
+        "doubleclick.net", "googlesyndication.com", "google-analytics.com",
+        "googletagmanager.com", "googletagservices.com", "adservice.google.com",
+        "facebook.net", "ads-twitter.com", "adnxs.com", "adsrvr.org",
+        "advertising.com", "popads.net", "popcash.net", "propellerads.com",
+        "outbrain.com", "taboola.com", "criteo.com", "criteo.net",
+        "scorecardresearch.com", "quantserve.com", "clarity.ms", "mc.yandex.ru"
+    )
+
+    fun isAllowedHop(url: String, visited: Set<String>, hops: Int, maxHops: Int): Boolean {
+        if (hops >= maxHops || url in visited) return false
+        val uri = parseHttpUri(url) ?: return false
+        val host = uri.host.lowercase(Locale.ROOT)
+        return blockedHostSuffixes.none { host == it || host.endsWith(".$it") }
+    }
+
+    fun isAllowedMainFrameNavigation(url: String, rootHost: String, observedPlayerPages: Set<String>): Boolean {
+        val uri = parseHttpUri(url) ?: return false
+        val host = uri.host.lowercase(Locale.ROOT)
+        val root = rootHost.lowercase(Locale.ROOT)
+        val sameSite = root.isNotBlank() && (host == root || host.endsWith(".$root"))
+        return sameSite || url in observedPlayerPages
+    }
+
+    private fun parseHttpUri(url: String): URI? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) return null
+        if (uri.host.isNullOrBlank()) return null
+        return uri
+    }
+}
