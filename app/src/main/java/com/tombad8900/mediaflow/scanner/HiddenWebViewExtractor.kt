@@ -85,7 +85,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         found.firstOrNull {
                             it.kind == "player_page" &&
                                 it.url !in visitedPlayerPages &&
-                                sameSite(hostOf(it.url), rootHost) &&
+                                isHttpPlayerPage(it.url) &&
                                 !isBlockedHost(hostOf(it.url))
                         }
                     } else {
@@ -153,7 +153,13 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         blockedNavigations++
                         return true
                     }
-                    if (request.isForMainFrame && !sameSite(url.host?.lowercase(Locale.ROOT).orEmpty(), rootHost)) {
+                    // Permit a cross-host main-frame hop only when its exact URL
+                    // was observed in the page as a player reference. This preserves
+                    // legitimate external embed providers without opening arbitrary navigation.
+                    if (request.isForMainFrame &&
+                        !sameSite(url.host?.lowercase(Locale.ROOT).orEmpty(), rootHost) &&
+                        url.toString() !in visitedPlayerPages
+                    ) {
                         blockedNavigations++
                         return true
                     }
@@ -196,6 +202,12 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 timeoutMs
             )
         }
+    }
+
+    private fun isHttpPlayerPage(url: String): Boolean {
+        val parsed = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        return (parsed.scheme.equals("http", true) || parsed.scheme.equals("https", true)) &&
+            !parsed.host.isNullOrBlank()
     }
 
     private fun isBlockedHost(host: String): Boolean =
