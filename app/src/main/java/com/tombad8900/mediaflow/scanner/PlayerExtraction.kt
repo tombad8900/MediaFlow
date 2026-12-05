@@ -9,20 +9,12 @@ import java.util.Locale
 /** Result of one headless player-extraction attempt for a single title page. */
 data class PlayerExtractionResult(
     val candidates: List<PlayerCandidate>,
-    /**
-     * "http" when plain HTTP/HTML inspection found playable media,
-     * "http-partial" when HTTP found only player-page references,
-     * "http-empty"/"http-error" when HTTP found nothing usable,
-     * "webview-hidden" when the hidden WebView fallback produced the result,
-     * "webview-timeout"/"webview-error" when the fallback failed.
-     */
     val method: String,
-    /** Short machine-readable diagnostic detail for the central log. */
     val detail: String
 )
 
 internal val MEDIA_URL_REGEX = Regex(
-    """https?://[^\s"'<>\\]+?\.(?:m3u8|mpd|mp4|m4v|webm)(?:\?[^\s"'<>\\]*)?""",
+    """https?://[^\s"'<>\\\\]+?\.(?:m3u8|mpd|mp4|m4v|webm)(?:\?[^\s"'<>\\\\]*)?""",
     RegexOption.IGNORE_CASE
 )
 
@@ -49,7 +41,12 @@ internal fun parseScriptCandidates(raw: String?): List<PlayerCandidate> {
                     ?: continue
                 val kind = item.optString("kind").takeIf { it == "media" || it == "player_page" }
                     ?: continue
-                add(PlayerCandidate(url, kind))
+                add(PlayerCandidate(
+                    url = url,
+                    kind = kind,
+                    status = if (kind == "media") ExtractionStatus.UNPLAYABLE else ExtractionStatus.PLAYER_PAGE,
+                    failureReason = if (kind == "media") "not_verified" else null
+                ))
             }
         }.distinctBy { "${it.kind}|${it.url}" }.take(20)
     }.getOrDefault(emptyList())
@@ -87,9 +84,8 @@ internal const val EXTRACT_SCRIPT = """
 """
 
 /**
- * HTTP-first player extraction: fetches the title page (and at most one embedded
- * player page) over plain HTTP and reads the HTML without executing JavaScript.
- * Fully generic: no site-specific selectors, no forms, no clicks.
+ * HTTP-first player extraction: fetches title HTML and follows at most three
+ * observed player-page references. It never executes site scripts or clicks.
  */
 class HttpPlayerExtractor(
     private val maxDocumentBytes: Long = 1_500_000L,
@@ -98,9 +94,6 @@ class HttpPlayerExtractor(
     private val client = SharedHttp.client()
 
     fun extract(pageUrl: String): PlayerExtractionResult {
-        // Warm the session on the site root first: several sources only serve
-        // full markup (watch sections, player scripts) after a session cookie
-        // from the home page exists.
         runCatching {
             val root = java.net.URI(pageUrl)
             fetch("${root.scheme}://${root.rawAuthority}/")
@@ -109,61 +102,53 @@ class HttpPlayerExtractor(
             ?: return PlayerExtractionResult(emptyList(), "http-error", "fetch failed for title page")
         val collected = linkedMapOf<String, PlayerCandidate>()
         parseCandidates(firstPage.html, firstPage.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
-        if (collected.values.any { it.kind == "media" }) {
-            return PlayerExtractionResult(withSizes(collected.values.take(maxCandidates), firstPage.finalUrl), "http", "page=${firstPage.finalUrl}; candidates=${collected.size}")
+        val initialMedia = verifyCandidates(collected.values.filter { it.kind == "media" }.take(maxCandidates), firstPage.finalUrl)
+        initialMedia.forEach { collected["${it.kind}|${it.url}"] = it }
+        if (initialMedia.any { it.status == ExtractionStatus.DIRECT_MEDIA }) {
+            return PlayerExtractionResult(collected.values.take(maxCandidates).toList(), "http", "verifiedMedia=${initialMedia.count { it.status == ExtractionStatus.DIRECT_MEDIA }}")
         }
-        // Try up to three player-page/watch-variant hops until playable media appears.
         val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
         var referer = firstPage.finalUrl
         val tried = mutableListOf<String>()
         for (hop in hops) {
-            val page = fetch(hop.url, referer = referer) ?: continue
+            val page = fetch(hop.url, referer) ?: continue
             tried.add(page.finalUrl)
             referer = page.finalUrl
             parseCandidates(page.html, page.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
-            if (collected.values.any { it.kind == "media" }) {
-                return PlayerExtractionResult(
-                    withSizes(collected.values.take(maxCandidates), page.finalUrl), "http",
-                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}"
-                )
+            val mediaCandidates = collected.values.filter { it.kind == "media" }.take(maxCandidates)
+            val verified = verifyCandidates(mediaCandidates, page.finalUrl)
+            verified.forEach { collected["${it.kind}|${it.url}"] = it }
+            if (verified.any { it.status == ExtractionStatus.DIRECT_MEDIA }) {
+                return PlayerExtractionResult(collected.values.take(maxCandidates).toList(), "http", "hops=${tried.size}; verifiedMedia=${verified.count { it.status == ExtractionStatus.DIRECT_MEDIA }}")
             }
         }
-        return PlayerExtractionResult(
-            collected.values.take(maxCandidates),
-            if (collected.isEmpty()) "http-empty" else "http-partial",
-            "no media after ${tried.size} hops; candidates=${collected.size}"
-        )
+        val output = collected.values.take(maxCandidates).map { candidate ->
+            when {
+                candidate.kind == "player_page" -> candidate.copy(status = ExtractionStatus.PLAYER_PAGE)
+                candidate.status == ExtractionStatus.UNPLAYABLE && candidate.failureReason == "not_verified" -> candidate.copy(failureReason = "verification_failed")
+                else -> candidate
+            }
+        }
+        return PlayerExtractionResult(output, if (output.isEmpty()) "http-empty" else "http-partial", "no validated media after ${tried.size} hops; candidates=${output.size}")
     }
 
-    /** HEAD-probes up to 5 direct media files for their Content-Length. */
-    private fun withSizes(candidates: List<PlayerCandidate>, referer: String?): List<PlayerCandidate> {
-        var probed = 0
+    fun verifyCandidates(candidates: List<PlayerCandidate>, referer: String?): List<PlayerCandidate> {
+        val verifier = MediaSourceVerifier(client)
         return candidates.map { candidate ->
-            if (candidate.kind != "media" || candidate.sizeBytes != null || probed >= 5) candidate
-            else {
-                probed++
-                candidate.copy(sizeBytes = probeSize(candidate.url, referer))
-            }
+            if (candidate.kind != "media") candidate.copy(status = ExtractionStatus.PLAYER_PAGE)
+            else verifier.verify(candidate, referer).first
         }
     }
 
-    private fun probeSize(url: String, referer: String?): Long? = runCatching {
-        val httpUrl = url.toHttpUrl()
-        val request = SharedHttp.browserRequest(httpUrl, referer).newBuilder().head().build()
-        client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) response.header("Content-Length")?.toLongOrNull() else null
-        }
-    }.getOrNull()
-
-    /** Pure HTML candidate extraction; also covered by JVM unit tests. */
     fun parseCandidates(html: String, baseUrl: String): List<PlayerCandidate> {
         val found = LinkedHashMap<String, PlayerCandidate>()
         fun add(raw: String?, kind: String) {
             if (raw.isNullOrBlank()) return
-            val resolved = runCatching { java.net.URI(baseUrl).resolve(raw.trim()).toASCIIString() }.getOrNull()
-                ?: return
+            val resolved = runCatching { java.net.URI(baseUrl).resolve(raw.trim()).toASCIIString() }.getOrNull() ?: return
             if (!resolved.startsWith("http://") && !resolved.startsWith("https://")) return
-            found.putIfAbsent("$kind|$resolved", PlayerCandidate(resolved, kind))
+            val initialStatus = if (kind == "media") ExtractionStatus.UNPLAYABLE else ExtractionStatus.PLAYER_PAGE
+            val reason = if (kind == "media") "not_verified" else null
+            found.putIfAbsent("$kind|$resolved", PlayerCandidate(resolved, kind, status = initialStatus, failureReason = reason))
         }
 
         val document = Jsoup.parse(html, baseUrl)
@@ -182,17 +167,9 @@ class HttpPlayerExtractor(
                 add(href, "player_page")
                 return@forEach
             }
-            // Watch variant: same page path with an added or changed query
-            // (e.g. ?vod=1080p) - many sites expose the player only there.
-            if (baseUri != null && !uri.rawQuery.isNullOrBlank() &&
-                path == baseUri.path.orEmpty() && uri.rawQuery != baseUri.rawQuery
-            ) {
-                add(href, "player_page")
-            }
+            if (baseUri != null && !uri.rawQuery.isNullOrBlank() && path == baseUri.path.orEmpty() && uri.rawQuery != baseUri.rawQuery) add(href, "player_page")
         }
-        MEDIA_URL_REGEX.findAll(html.replace("\\/", "/")).forEach { match ->
-            add(match.value, "media")
-        }
+        MEDIA_URL_REGEX.findAll(html.replace("\\/", "/")).forEach { add(it.value, "media") }
         return found.values.toList()
     }
 

@@ -10,75 +10,49 @@ import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import java.io.File
 
-/**
- * Writes one JSON file per title into the user-visible Downloads/MediaFlow folder,
- * so the file can be opened from any file manager outside the app.
- * API 29+ uses MediaStore (no permission needed); older versions use the public
- * Downloads directory with WRITE_EXTERNAL_STORAGE, falling back to app-specific
- * external storage when the permission is missing.
- */
 class PublicTitleExporter(private val context: Context) {
-
-    data class ExportedTitleFile(
-        val displayName: String,
-        /** Human-readable path or content reference recorded in the diagnostic log. */
-        val displayPath: String,
-        /** True when the file fell back to app-specific storage and is not publicly visible. */
-        val privateFallback: Boolean
-    )
-
-    fun write(
-        title: MediaTitleEntity,
-        sourceNames: List<String>,
-        episodes: List<EpisodeEntity>,
-        players: List<MediaPlayerEntity>
-    ): ExportedTitleFile {
+    data class ExportedTitleFile(val displayName: String, val displayPath: String, val privateFallback: Boolean)
+    fun write(title: MediaTitleEntity, sourceNames: List<String>, episodes: List<EpisodeEntity>, players: List<MediaPlayerEntity>): ExportedTitleFile {
         val json = TitleJsonBuilder.build(title, sourceNames, episodes, players)
         val displayName = "title-${title.id}.json"
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            writeViaMediaStore(displayName, json)
-        } else {
-            writeLegacy(displayName, json)
-        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) writeViaMediaStore(displayName, json) else writeLegacy(displayName, json)
     }
-
     private fun writeViaMediaStore(displayName: String, json: String): ExportedTitleFile {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        // Keep exactly one current file per title.
-        runCatching {
-            resolver.delete(
-                collection,
-                "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                arrayOf(displayName, "Download/MediaFlow/")
-            )
-        }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, displayName)
             put(MediaStore.Downloads.MIME_TYPE, "application/json")
             put(MediaStore.Downloads.RELATIVE_PATH, "Download/MediaFlow/")
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collection, values)
-            ?: throw IllegalStateException("تعذر إنشاء ملف العمل في Downloads/MediaFlow.")
-        resolver.openOutputStream(uri, "wt")?.use { output ->
-            output.write(json.toByteArray(Charsets.UTF_8))
-        } ?: throw IllegalStateException("تعذر كتابة ملف العمل في Downloads/MediaFlow.")
-        return ExportedTitleFile(displayName, "Download/MediaFlow/$displayName", privateFallback = false)
-    }
-
-    private fun writeLegacy(displayName: String, json: String): ExportedTitleFile {
-        return try {
-            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val directory = File(downloads, "MediaFlow")
-            check(directory.exists() || directory.mkdirs()) { "mkdir failed" }
-            val target = File(directory, displayName)
-            target.writeText(json, Charsets.UTF_8)
-            ExportedTitleFile(displayName, target.absolutePath, privateFallback = false)
+        val uri = resolver.insert(collection, values) ?: throw IllegalStateException("تعذر إنشاء ملف العمل في Downloads/MediaFlow.")
+        try {
+            resolver.openOutputStream(uri, "w")?.use { output -> output.write(json.toByteArray(Charsets.UTF_8)); output.flush() }
+                ?: throw IllegalStateException("تعذر كتابة ملف العمل في Downloads/MediaFlow.")
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) == 1) {
+                "تعذر إتاحة ملف العمل في Downloads/MediaFlow."
+            }
+            return ExportedTitleFile(displayName, "Download/MediaFlow/$displayName", false)
         } catch (error: Exception) {
-            val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-            val target = File(directory, displayName)
-            target.writeText(json, Charsets.UTF_8)
-            ExportedTitleFile(displayName, target.absolutePath, privateFallback = true)
+            resolver.delete(uri, null, null)
+            throw error
         }
+    }
+    private fun writeLegacy(displayName: String, json: String): ExportedTitleFile = try {
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "MediaFlow")
+        check(directory.exists() || directory.mkdirs()) { "mkdir failed" }
+        val target = File(directory, displayName)
+        val temp = File(directory, "$displayName.tmp")
+        temp.writeText(json, Charsets.UTF_8)
+        check(temp.renameTo(target)) { "atomic export rename failed" }
+        ExportedTitleFile(displayName, target.absolutePath, false)
+    } catch (_: Exception) {
+        val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val target = File(directory, displayName)
+        val temp = File(directory, "$displayName.tmp")
+        temp.writeText(json, Charsets.UTF_8)
+        check(temp.renameTo(target)) { "atomic fallback export rename failed" }
+        ExportedTitleFile(displayName, target.absolutePath, true)
     }
 }
