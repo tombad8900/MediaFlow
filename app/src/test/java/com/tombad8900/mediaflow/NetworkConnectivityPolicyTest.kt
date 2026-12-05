@@ -5,10 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkConnectivityPolicyTest {
-    @Test fun `requires internet capability and validated connectivity`() {
-        assertTrue(NetworkConnectivityPolicy.isOnline(true, true))
-        assertFalse(NetworkConnectivityPolicy.isOnline(true, false))
-        assertFalse(NetworkConnectivityPolicy.isOnline(false, true))
-        assertFalse(NetworkConnectivityPolicy.isOnline(false, false))
+    @Test fun `internet capability means connected for the original offline-routing contract`() {
+        assertTrue(NetworkConnectivityPolicy.isOnline(true))
+        assertFalse(NetworkConnectivityPolicy.isOnline(false))
     }
 }

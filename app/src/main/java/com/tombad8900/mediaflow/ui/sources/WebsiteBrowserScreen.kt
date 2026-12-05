@@ -7,6 +7,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -164,8 +165,16 @@ private fun createBrowserWebView(
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
+        settings.allowFileAccess = true
+        settings.allowContentAccess = true
+        settings.databaseEnabled = true
+        settings.supportZoom = true
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.loadWithOverviewMode = true
+        settings.useWideViewPort = true
+        settings.loadsImagesAutomatically = true
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.setSupportMultipleWindows(true)
 
@@ -181,11 +190,12 @@ private fun createBrowserWebView(
                 popup.settings.javaScriptEnabled = true
                 popup.settings.domStorageEnabled = true
                 popup.settings.mediaPlaybackRequiresUserGesture = true
-                popup.settings.allowFileAccess = false
-                popup.settings.allowContentAccess = false
+                popup.settings.allowFileAccess = true
+                popup.settings.allowContentAccess = true
+                popup.settings.databaseEnabled = true
                 popup.settings.javaScriptCanOpenWindowsAutomatically = true
                 popup.settings.setSupportMultipleWindows(true)
-                popup.webChromeClient = WebChromeClient()
+                popup.webChromeClient = this
                 popup.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val uri = request?.url ?: return true

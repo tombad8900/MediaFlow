@@ -105,8 +105,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
             val online = NetworkConnectivityPolicy.isOnline(
-                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             )
             runOnUiThread { onlineState.value = online }
         }
@@ -148,8 +147,7 @@ class MainActivity : ComponentActivity() {
         val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
         val online = capabilities?.let {
             NetworkConnectivityPolicy.isOnline(
-                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             )
         } ?: false
         runOnUiThread { onlineState.value = online }
@@ -174,7 +172,7 @@ private fun MediaFlowApp(isOnline: Boolean, onRetryConnectivity: () -> Unit) {
                     if (isOnline) "INFO" else "WARNING",
                     "CONNECTIVITY",
                     if (isOnline) "اتصال الإنترنت متاح" else "اتصال الإنترنت غير متاح",
-                    "internetValidated=$isOnline"
+                    "internetCapability=$isOnline"
                 )
             }
             val selectedDestination = MainDestination.valueOf(destination)
