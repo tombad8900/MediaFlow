@@ -139,7 +139,7 @@ private fun MediaFlowApp() {
                             repository = repository,
                             onOpenSources = { destination = MainDestination.Sources.name }
                         )
-                        MainDestination.Sources -> SourcesScreen(repository = repository)
+                        MainDestination.Sources -> SourcesScreen(repository = repository, appScope = appScope)
                         MainDestination.Settings -> if (showDiagnostics) {
                             DiagnosticsScreen(repository = repository, onBack = { showDiagnostics = false })
                         } else {
