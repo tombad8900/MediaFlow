@@ -24,6 +24,9 @@ class PlayerNavigationPolicyTest {
         assertTrue(PlayerNavigationPolicy.isAllowedMainFrameNavigation(
             "https://cdn.site.test/player", "site.test", emptySet()
         ))
+        assertTrue(PlayerNavigationPolicy.isAllowedMainFrameNavigation(
+            "https://site.test/watch", "www.site.test", emptySet()
+        ))
     }
 
     @Test fun `host suffix lookalike is not treated as same site`() {
