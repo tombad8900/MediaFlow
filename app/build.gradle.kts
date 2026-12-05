@@ -12,7 +12,7 @@ android {
         applicationId = "com.tombad8900.mediaflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
+        versionCode = 7
         versionName = "0.2.0+${gitCommitSha()}"
     }
 
@@ -47,6 +47,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.github.mlm-games:adblock:0.1.3")
     implementation("org.jsoup:jsoup:1.18.3")
     ksp("androidx.room:room-compiler:2.8.5")
 
