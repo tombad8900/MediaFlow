@@ -34,3 +34,11 @@ This is an evidence log, not a list of intentions. Record only changes and test 
 
 ### Process rule
 Every future code change must add its commit, affected feature IDs, transfer type, tests, results, and unresolved differences here. Keep chronological order newest first.
+
+## 2026-12-05 — Testable external player navigation policy
+- Added `PlayerNavigationPolicy`, a pure policy component shared by HiddenWebViewExtractor and JVM tests.
+- HiddenWebViewExtractor now delegates hop eligibility, main-frame navigation permission, and blocked-host decisions to this policy; the behavior preserves HTTP(S)-only hops, exact observed external URL permission, same-site/subdomain handling, www canonicalization, visited-page rejection, blocked ad hosts, and configured hop limits.
+- Added `PlayerNavigationPolicyTest` covering positive and negative policy cases, URL scheme validation, same-site compatibility, lookalike hosts, visited pages, hop bounds, and ad-host matching.
+- Commits: `1b39ca6`, `c608c15`, `29749c5`, `5b02e95`, `5b117d5`, `10a10eb`.
+- Verification at log time: CI run `47556057265` was still in progress. No passing test/build claim yet.
+- Limitation: policy unit tests do not exercise Android WebView navigation callbacks or a live player-provider page. Device/runtime positive and negative tests remain open.
