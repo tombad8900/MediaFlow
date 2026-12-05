@@ -2,7 +2,7 @@
 
 ## Current project status
 - Status: جاري
-- Current focus: Phase 5 — Single-title player extraction proof (Phase 4 crawl-prioritization paused)
+- Current focus: Fix scan lifecycle so a website scan survives navigation between app tabs; player extraction proof remains active (crawl-prioritization paused)
 - Repository: https://github.com/tombad8900/MediaFlow
 - Active branch: main
 
@@ -140,3 +140,10 @@ The user's latest My-Ciima log (build `0.2.0+84cdab6`) showed 18/18 batch items 
 ### 2026-12-05 - Open saved player pages inside the app
 
 The user's versionCode 4 device log confirms My-Ciima extraction saved six player-page candidates for the tested title (playerPageCandidates=6, savedPlayerPages=6) but no direct media (directMediaSaved=0). The apparent empty player screen was a UI limitation: saved player-page URLs were rendered as non-clickable text, while only direct media URLs had a playback action. Updated MediaPlayerScreen to show every saved player page as a selectable server card and open it in an in-app WebView; direct media remains in Media3. The player WebView enables JavaScript/DOM storage for embedded player sites, blocks generic ad/tracker hosts and pop-up windows, blocks non-HTTP schemes and off-site top-level navigation while allowing third-party subframes needed by embedded players. Bumped versionCode to 5. Commit for UI: 29fda6ab877456a76e3819d797257be059886ff3. Build and device verification pending. This does not claim that every third-party player host will work; playback depends on the provider's own availability and permitted access.
+
+
+### 2026-12-05 - Fix scan cancellation when leaving the Sources screen
+
+User's versionCode 5 device log showed My-Ciima scan started at 15:55:52 and failed at 15:56:35 with `androidx.compose.runtime.ForgottenCoroutineScopeException: rememberCoroutineScope left the composition` after navigating between tabs. The scanner itself had not completed its first-page request, so this was a lifecycle cancellation bug, not evidence that the website needed more than ten minutes. Root cause confirmed in `SourcesScreen.kt`: scan work was launched from that screen's `rememberCoroutineScope`, which is cancelled when the Sources destination leaves composition. Fix committed: pass the root `MediaFlowApp` composition scope from `MainActivity` into `SourcesScreen`, and launch source scan work from that longer-lived scope so changing tabs does not cancel it. The source card now also treats persisted `lastScanStatus == "running"` as scanning, keeping the action disabled while the root-scope job continues after navigation. Bumped versionCode to 6 to distinguish the fix. Commits: `2ec3255` (SourcesScreen), `ef9eee3` (MainActivity), and subsequent version/record commits. Build/CI and device verification pending. This protects against tab navigation; it does not yet guarantee continuation after the Android process is killed or the app is force-stopped.
+
+- 2026-12-05: Diagnosed the My-Ciima scan stuck indicator from the user's versionCode 5 log. Confirmed `ForgottenCoroutineScopeException` after tab navigation and committed the app-scope fix plus versionCode 6. Verification pending.
