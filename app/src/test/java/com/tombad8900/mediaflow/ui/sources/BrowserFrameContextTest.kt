@@ -12,7 +12,7 @@ class BrowserFrameContextTest {
         registry.record(BrowserFrameContext("child", "top", "https://embed.example/player", "https://embed.example", false))
         registry.record(BrowserFrameContext("grandchild", "child", "https://cdn.example/frame", "https://cdn.example", false))
 
-        val resolved = registry.resolve("https://cdn.example/frame#section", false)
+        val resolved = registry.resolve("https://cdn.example/frame#section", requestOrigin = null, isMainFrame = false)
 
         assertEquals("grandchild", resolved?.frameId)
         assertEquals("child", resolved?.parentFrameId)
