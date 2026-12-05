@@ -110,7 +110,7 @@ class HttpPlayerExtractor(
         val collected = linkedMapOf<String, PlayerCandidate>()
         parseCandidates(firstPage.html, firstPage.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
         if (collected.values.any { it.kind == "media" }) {
-            return PlayerExtractionResult(collected.values.take(maxCandidates), "http", "page=${firstPage.finalUrl}; candidates=${collected.size}")
+            return PlayerExtractionResult(withSizes(collected.values.take(maxCandidates), firstPage.finalUrl), "http", "page=${firstPage.finalUrl}; candidates=${collected.size}")
         }
         // Try up to three player-page/watch-variant hops until playable media appears.
         val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
@@ -123,7 +123,7 @@ class HttpPlayerExtractor(
             parseCandidates(page.html, page.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
             if (collected.values.any { it.kind == "media" }) {
                 return PlayerExtractionResult(
-                    collected.values.take(maxCandidates), "http",
+                    withSizes(collected.values.take(maxCandidates), page.finalUrl), "http",
                     "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}"
                 )
             }
@@ -134,6 +134,26 @@ class HttpPlayerExtractor(
             "no media after ${tried.size} hops; candidates=${collected.size}"
         )
     }
+
+    /** HEAD-probes up to 5 direct media files for their Content-Length. */
+    private fun withSizes(candidates: List<PlayerCandidate>, referer: String?): List<PlayerCandidate> {
+        var probed = 0
+        return candidates.map { candidate ->
+            if (candidate.kind != "media" || candidate.sizeBytes != null || probed >= 5) candidate
+            else {
+                probed++
+                candidate.copy(sizeBytes = probeSize(candidate.url, referer))
+            }
+        }
+    }
+
+    private fun probeSize(url: String, referer: String?): Long? = runCatching {
+        val httpUrl = url.toHttpUrl()
+        val request = SharedHttp.browserRequest(httpUrl, referer).newBuilder().head().build()
+        client.newCall(request).execute().use { response ->
+            if (response.isSuccessful) response.header("Content-Length")?.toLongOrNull() else null
+        }
+    }.getOrNull()
 
     /** Pure HTML candidate extraction; also covered by JVM unit tests. */
     fun parseCandidates(html: String, baseUrl: String): List<PlayerCandidate> {

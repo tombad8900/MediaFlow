@@ -105,7 +105,8 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                         mediaTitleId = title.id,
                         playerPageUrl = playerPageUrl,
                         mediaUrl = mediaUrl,
-                        format = if (isMedia) mediaFormat(candidate.url) else "embedded"
+                        format = if (isMedia) mediaFormat(candidate.url) else "embedded",
+                        sizeBytes = candidate.sizeBytes
                     )
                 )
             }
@@ -122,11 +123,18 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
                 players = titlePlayers
             )
         }
+        val mediaCandidates = candidates.filter { it.kind == "media" }
+        val sampleCount = mediaCandidates.count { SampleHeuristic.isLikelySample(mediaFormat(it.url), it.sizeBytes) }
+        val allSamples = mediaCandidates.isNotEmpty() && sampleCount == mediaCandidates.size
         logDiagnostic(
-            if (candidates.isEmpty()) "WARNING" else "SUCCESS",
+            if (candidates.isEmpty() || allSamples) "WARNING" else "SUCCESS",
             "PLAYER",
-            if (candidates.isEmpty()) "فحص مشغلات عمل واحد: بلا نتائج" else "اكتمل فحص مشغلات عمل واحد",
-            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
+            when {
+                candidates.isEmpty() -> "فحص مشغلات عمل واحد: بلا نتائج"
+                allSamples -> "فحص مشغلات عمل واحد: الروابط المستخرجة تبدو مقاطع قصيرة (عينات) وليست العمل الكامل"
+                else -> "اكتمل فحص مشغلات عمل واحد"
+            },
+            "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; likelySamples=$sampleCount; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
         )
         return exported.displayPath
     }

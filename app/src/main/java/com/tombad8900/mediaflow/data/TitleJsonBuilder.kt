@@ -47,6 +47,8 @@ object TitleJsonBuilder {
                 .put("playerPageUrl", safeUrl(player.playerPageUrl))
                 .put("mediaUrl", safeUrl(player.mediaUrl))
                 .put("format", player.format)
+                .put("sizeBytes", player.sizeBytes)
+                .put("likelySample", SampleHeuristic.isLikelySample(player.format, player.sizeBytes))
                 .put("temporary", player.mediaUrl == null && player.format != "embedded")
                 .put("discoveredAt", player.discoveredAt))
         }

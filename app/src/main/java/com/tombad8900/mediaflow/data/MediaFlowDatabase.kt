@@ -31,7 +31,7 @@ import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
         ScanHistoryEntity::class,
         DiagnosticEventEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class MediaFlowDatabase : RoomDatabase() {
@@ -53,6 +53,12 @@ abstract class MediaFlowDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE media_players ADD COLUMN sizeBytes INTEGER")
+            }
+        }
+
         @Volatile
         private var INSTANCE: MediaFlowDatabase? = null
 
@@ -62,7 +68,7 @@ abstract class MediaFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     MediaFlowDatabase::class.java,
                     "mediaflow.db"
-                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
             }
     }
 }

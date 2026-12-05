@@ -122,6 +122,8 @@ data class MediaPlayerEntity(
     val playerPageUrl: String,
     val mediaUrl: String? = null,
     val format: String? = null,
+    /** Content-Length of a direct media file when the extractor probed it. */
+    val sizeBytes: Long? = null,
     val discoveredAt: Long = System.currentTimeMillis()
 )
 
