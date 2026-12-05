@@ -74,6 +74,12 @@
 
 ## 4.1 Additional original-app behavior
 
+- The launcher uses an animated splash screen (Lottie/gradient/shimmer), checks network connectivity, then opens the browser activity or a dedicated offline screen.
+- The home activity includes a navigation drawer with creator/community links.
+- A first-run dialog asks the user to open three social/community links; it records three clicks and then dismisses. The code does not verify that a user actually subscribed. This is an existing user-facing behavior and must be accounted for in the redesign rather than silently deleted.
+- The WebView download listener hands download URLs to an external Android VIEW intent.
+
+
 - The launcher checks network connectivity and routes to a dedicated `NoWifiActivity` when offline. Preserve a clear offline/error state in MediaFlow, but do not make the whole app unusable when offline if the local library can still be browsed.
 - `SketchApplication` installs an uncaught-exception handler that opens a selectable crash-details dialog through `DebugActivity`.
 - `SketchLogger` executes `logcat -c` at startup, then reads and broadcasts device logcat lines. This can clear system logs and expose unrelated device diagnostics; do not reproduce this implementation. MediaFlow's existing bounded, local, privacy-redacting diagnostic logger is the safer replacement.
