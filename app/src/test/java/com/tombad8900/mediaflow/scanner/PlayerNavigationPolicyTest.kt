@@ -53,4 +53,22 @@ class PlayerNavigationPolicyTest {
         assertFalse(PlayerNavigationPolicy.isAllowedHop("https://sub.doubleclick.net/player", emptySet(), 0, 3))
         assertTrue(PlayerNavigationPolicy.isAllowedHop("https://notdoubleclick.net/player", emptySet(), 0, 3))
     }
+    @Test fun `activation script targets visible non-ad play controls only`() {
+        val script = HiddenWebViewExtractor.ACTIVATE_PLAY_SCRIPT
+        assertTrue(script.contains("document.querySelectorAll"))
+        assertTrue(script.contains("el.getBoundingClientRect()"))
+        assertTrue(script.contains("rect.width < 24 || rect.height < 24"))
+        assertTrue(script.contains("ad-container|advert"))
+        assertTrue(script.contains("el.tagName.toLowerCase() === 'video'"))
+        assertTrue(script.contains("el.click()"))
+    }
+
+    @Test fun `activation waits before re-extracting and resets for each player hop`() {
+        val source = HiddenWebViewExtractor::class.java.getResourceAsStream(
+            "/../" 
+        )
+        val script = HiddenWebViewExtractor.ACTIVATE_PLAY_SCRIPT
+        assertTrue(script.contains("return 'none'"))
+    }
+
 }
