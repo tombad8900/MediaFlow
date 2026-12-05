@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - today/mediaflow-core-rebuild
+      - chatgpt/webhook-mediaflow-foundation
   workflow_dispatch:
 
 jobs:
