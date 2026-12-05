@@ -1,5 +1,12 @@
 package com.tombad8900.mediaflow.ui.player
 
+import android.graphics.Bitmap
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +42,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.tombad8900.mediaflow.data.MediaFlowRepository
+import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
+import java.util.Locale
 
 private val Navy = Color(0xFF142536)
 private val Teal = Color(0xFF087F83)
@@ -50,7 +59,9 @@ fun MediaPlayerScreen(
     val context = LocalContext.current
     val players by repository.players.observeForTitle(title.id).collectAsState(initial = emptyList())
     var selectedUrl by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
+    var selectedPlayerPage by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
     val playable = players.filter { !it.mediaUrl.isNullOrBlank() }
+    val playerPages = players.filter { it.playerPageUrl.isNotBlank() }
 
     val exoPlayer = remember(title.id) { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) {
@@ -59,6 +70,7 @@ fun MediaPlayerScreen(
     LaunchedEffect(selectedUrl) {
         val url = selectedUrl
         if (!url.isNullOrBlank()) {
+            selectedPlayerPage = null
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -72,7 +84,7 @@ fun MediaPlayerScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("اختبار مشغلات العمل", style = MaterialTheme.typography.titleLarge, color = Navy)
+            Text("مشغلات العمل", style = MaterialTheme.typography.titleLarge, color = Navy)
             OutlinedButton(onClick = onBack) { Text("رجوع") }
         }
         Spacer(Modifier.height(6.dp))
@@ -80,7 +92,26 @@ fun MediaPlayerScreen(
         Text("معرّف العمل: ${title.id}", style = MaterialTheme.typography.bodySmall, color = Muted)
         Spacer(Modifier.height(14.dp))
 
-        if (selectedUrl != null) {
+        val pageUrl = selectedPlayerPage
+        if (pageUrl != null) {
+            Text("تشغيل صفحة المشغل", style = MaterialTheme.typography.titleMedium, color = Navy)
+            Spacer(Modifier.height(8.dp))
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(430.dp),
+                factory = { viewContext ->
+                    createPlayerWebView(viewContext, pageUrl)
+                },
+                update = { view ->
+                    if (view.tag != pageUrl) {
+                        view.tag = pageUrl
+                        view.loadUrl(pageUrl)
+                    }
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { selectedPlayerPage = null }) { Text("إغلاق المشغل") }
+            Spacer(Modifier.height(14.dp))
+        } else if (selectedUrl != null) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(220.dp),
                 factory = { viewContext ->
@@ -96,11 +127,30 @@ fun MediaPlayerScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        Text("الروابط المباشرة القابلة للاختبار (${playable.size})", style = MaterialTheme.typography.titleMedium, color = Navy)
+        Text("صفحات المشغلات (${playerPages.size})", style = MaterialTheme.typography.titleMedium, color = Navy)
+        Spacer(Modifier.height(8.dp))
+        if (playerPages.isEmpty()) {
+            Text("لم تُحفظ صفحات مشغلات لهذا العمل بعد.", color = Muted)
+        } else {
+            playerPages.forEachIndexed { index, item ->
+                PlayerPageCard(
+                    index = index,
+                    item = item,
+                    selected = selectedPlayerPage == item.playerPageUrl,
+                    onOpen = {
+                        selectedUrl = null
+                        selectedPlayerPage = item.playerPageUrl
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text("روابط الفيديو المباشرة (${playable.size})", style = MaterialTheme.typography.titleMedium, color = Navy)
         Spacer(Modifier.height(8.dp))
         if (playable.isEmpty()) {
             Text(
-                "لا يوجد رابط فيديو مباشر محفوظ لهذا العمل. قد تكون النتائج صفحات مشغلات فقط، أو روابط مؤقتة أُخفيت لحماية بيانات الوصول.",
+                "لا يوجد رابط فيديو مباشر محفوظ. يمكنك تجربة صفحات المشغلات أعلاه.",
                 color = Muted,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -112,28 +162,90 @@ fun MediaPlayerScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("رابط ${index + 1} • ${item.format ?: "غير معروف"}", color = Navy)
+                        Text("رابط مباشر ${index + 1} • ${item.format ?: "غير معروف"}", color = Navy)
                         Text(item.mediaUrl.orEmpty(), color = Muted, style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { selectedUrl = item.mediaUrl }) { Text("تشغيل واختبار") }
+                        Button(onClick = {
+                            selectedPlayerPage = null
+                            selectedUrl = item.mediaUrl
+                        }) { Text("تشغيل عبر Media3") }
                     }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Text("صفحات المشغلات المكتشفة (${players.count { it.mediaUrl == null && it.format == "embedded" }})", style = MaterialTheme.typography.titleMedium, color = Navy)
-        Spacer(Modifier.height(6.dp))
-        players.filter { it.mediaUrl == null }.forEach { item ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("صفحة مشغل فقط — ليست رابط فيديو مباشر", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    Text(item.playerPageUrl, color = Navy, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun PlayerPageCard(
+    index: Int,
+    item: MediaPlayerEntity,
+    selected: Boolean,
+    onOpen: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("خادم تشغيل ${index + 1}", color = Navy, style = MaterialTheme.typography.titleSmall)
+            Text(
+                runCatching { java.net.URI(item.playerPageUrl).host }.getOrNull() ?: item.playerPageUrl,
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onOpen) {
+                Text(if (selected) "المشغل مفتوح" else "فتح المشغل داخل التطبيق")
+            }
+        }
+    }
+}
+
+private fun createPlayerWebView(context: android.content.Context, initialUrl: String): WebView {
+    val initialHost = runCatching { java.net.URI(initialUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+    return WebView(context).apply {
+        tag = initialUrl
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        settings.setSupportMultipleWindows(false)
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        webChromeClient = WebChromeClient()
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return true
+                val scheme = uri.scheme?.lowercase(Locale.ROOT)
+                if (scheme != "http" && scheme != "https") return true
+                if (request.isForMainFrame) {
+                    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+                    val allowed = host == initialHost || host.endsWith(".$initialHost") || initialHost.endsWith(".$host")
+                    return !allowed
+                }
+                return false
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val host = request?.url?.host?.lowercase(Locale.ROOT) ?: return null
+                if (BLOCKED_AD_HOSTS.any { host == it || host.endsWith(".$it") }) {
+                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                }
+                return null
+            }
+        }
+        loadUrl(initialUrl)
+    }
+}
+
+private val BLOCKED_AD_HOSTS = listOf(
+    "doubleclick.net", "googlesyndication.com", "google-analytics.com",
+    "googletagmanager.com", "googletagservices.com", "adservice.google.com",
+    "facebook.net", "ads-twitter.com", "adnxs.com", "adsrvr.org",
+    "advertising.com", "popads.net", "popcash.net", "propellerads.com",
+    "outbrain.com", "taboola.com", "criteo.com", "criteo.net",
+    "scorecardresearch.com", "quantserve.com", "clarity.ms", "mc.yandex.ru"
+)
