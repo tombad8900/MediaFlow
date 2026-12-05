@@ -168,7 +168,7 @@ private fun createBrowserWebView(
         settings.allowFileAccess = true
         settings.allowContentAccess = true
         settings.databaseEnabled = true
-        settings.supportZoom = true
+        settings.setSupportZoom(true)
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
         settings.loadWithOverviewMode = true
