@@ -42,16 +42,26 @@ object BraveFilterManager {
     @Volatile
     private var activeEngine: AdblockEngine? = null
 
+    @Volatile private var lastInitSource: String = "not_started"
+    @Volatile private var lastInitError: String = ""
+    @Volatile private var lastSourceCount: Int = 0
+    @Volatile private var lastRulesBytes: Int = 0
+
+    fun diagnosticSnapshot(): String =
+        "source=$lastInitSource; subscriptionSources=$lastSourceCount; rulesBytes=$lastRulesBytes; error=$lastInitError"
+
     suspend fun ensureReady(context: Context): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (activeEngine != null) return@withLock true
+            if (activeEngine != null) { lastInitSource = "already_ready"; return@withLock true }
 
             val directory = File(context.filesDir, "brave-filter-cache").apply { mkdirs() }
             val rulesFile = File(directory, "default-rules.txt")
             val engineFile = File(directory, "compiled-engine.bin")
             val engine = try {
                 AdblockEngine.create()
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                lastInitSource = "engine_create_failed"
+                lastInitError = error::class.java.simpleName
                 return@withLock false
             }
 
@@ -69,6 +79,8 @@ object BraveFilterManager {
                 val shouldRefresh = cacheAge > REFRESH_AFTER_MS
 
                 if (hasCompiledCache && !shouldRefresh) {
+                    lastInitSource = "compiled_cache"
+                    lastRulesBytes = rulesFile.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                     activeEngine = engine
                     return@withLock true
                 }
@@ -76,6 +88,8 @@ object BraveFilterManager {
                 val downloadedRules = if (shouldRefresh) downloadBraveDefaultRules() else null
                 val rules = downloadedRules ?: rulesFile.takeIf { it.isFile }?.readText()
                     ?: if (hasCompiledCache) null else downloadBraveDefaultRules()
+                if (downloadedRules != null) lastInitSource = "downloaded"
+                else if (rules != null) lastInitSource = "rules_cache"
 
                 if (rules != null) {
                     if (!engine.loadFilterList(rules)) {
@@ -90,6 +104,7 @@ object BraveFilterManager {
                         engine.close()
                         return@withLock false
                     }
+                    lastRulesBytes = rules.toByteArray(StandardCharsets.UTF_8).size
                     rulesFile.writeText(rules)
                     engine.serializeTo(engineFile)
                     activeEngine = engine
@@ -103,7 +118,9 @@ object BraveFilterManager {
 
                 engine.close()
                 false
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                lastInitSource = "initialization_failed"
+                lastInitError = error::class.java.simpleName
                 runCatching { engine.close() }
                 false
             }
@@ -148,6 +165,7 @@ object BraveFilterManager {
             }
         }
         if (urls.isEmpty()) return null
+        lastSourceCount = urls.size
 
         val executor = Executors.newFixedThreadPool(10)
         return try {
@@ -158,6 +176,7 @@ object BraveFilterManager {
                 runCatching { future.get(40, TimeUnit.SECONDS) }.getOrNull()
             }
             val combined = results.joinToString("\n")
+            lastRulesBytes = combined.toByteArray(StandardCharsets.UTF_8).size
             if (combined.isBlank() || combined.toByteArray(StandardCharsets.UTF_8).size > MAX_TOTAL_BYTES) {
                 null
             } else {
