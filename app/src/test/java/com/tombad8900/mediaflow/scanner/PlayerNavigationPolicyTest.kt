@@ -32,7 +32,7 @@ class PlayerNavigationPolicyTest {
 
     @Test fun `blocked non http navigation diagnostics retain scheme only`() {
         val label = PlayerNavigationPolicy.describeBlockedNavigation(
-            "intent://open#Intent;S.browser_fallback_url=https%3A%2F%2Fsecret.test;end",
+            "javascript:alert(1)",
             "unsupported_scheme"
         )
         assertTrue(label.contains("scheme=intent"))
