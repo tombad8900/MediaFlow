@@ -35,7 +35,7 @@ class PlayerNavigationPolicyTest {
             "javascript:alert(1)",
             "unsupported_scheme"
         )
-        assertTrue(label.contains("scheme=intent"))
+        assertTrue(label.contains("scheme=javascript"))
         assertTrue(label.contains("reason=unsupported_scheme"))
         assertFalse(label.contains("secret.test"))
     }
