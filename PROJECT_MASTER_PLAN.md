@@ -19,6 +19,21 @@ The user adds sources, MediaFlow scans them, discovers available titles and epis
 
 The application must remain focused on this purpose. Avoid unrelated features, unnecessary AI features, cloud accounts, social features, and recommendation systems.
 
+
+
+## 2.1 Web Hook foundation and preservation strategy
+
+On 2026-12-05, the user explicitly authorized review of the separate Web Hook APK-analysis repository and approved using the original Web Hook application as the technical foundation for MediaFlow.
+
+This changes the implementation strategy:
+- Preserve the useful capabilities and behavior already present in Web Hook; do not weaken or remove them for convenience.
+- Strengthen proven weaknesses before or while integrating them, including cookie isolation, TLS validation, redirect safety, bounded downloads, resource completeness and WebView bridge security.
+- Redesign the application identity and user experience as MediaFlow without sacrificing the underlying capabilities.
+- Keep Web Hook analysis and MediaFlow development in separate repositories.
+- Treat decompiled APK output as evidence, not as complete original source code; verify behavior through tests and device checks.
+- Maintain a capability-parity matrix and regression evidence for every preserved capability.
+- Unsafe or non-core behavior such as remote kill switches, trust-all TLS, broad cookie forwarding and unrestricted file access is not a capability that should be reproduced. Replace unsafe implementations with secure equivalents while preserving their legitimate user-facing purpose.
+
 ## 3. Core User Workflow
 
 1. Add one or more websites.
