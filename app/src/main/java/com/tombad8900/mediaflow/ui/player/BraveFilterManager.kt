@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.Locale
 
 /**
  * Loads Brave's published default filter subscriptions and applies them through
@@ -28,7 +29,7 @@ object BraveFilterManager {
     private const val CATALOG_URL =
         "https://raw.githubusercontent.com/brave/adblock-resources/master/filter_lists/list_catalog.json"
     private const val MAX_LIST_BYTES = 12 * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 96 * 1024 * 1024
     private const val REFRESH_AFTER_MS = 7L * 24 * 60 * 60 * 1000
 
     private val mutex = Mutex()
@@ -126,12 +127,20 @@ object BraveFilterManager {
     private fun downloadBraveDefaultRules(): String? {
         val catalogText = downloadText(CATALOG_URL, 2 * 1024 * 1024) ?: return null
         val catalog = runCatching { JSONArray(catalogText) }.getOrNull() ?: return null
-        val wantedTitles = setOf("Brave Default Adblock Filters", "Brave Default Privacy Filters")
         val urls = linkedSetOf<String>()
+        val deviceLanguage = Locale.getDefault().language.lowercase(Locale.ROOT)
+        val wantedLanguages = setOf(deviceLanguage, "ar")
 
         for (index in 0 until catalog.length()) {
             val group = catalog.optJSONObject(index) ?: continue
-            if (group.optString("title") !in wantedTitles) continue
+            val title = group.optString("title")
+            val isIosOnly = title.contains("IOS-Specific", ignoreCase = true)
+            val langs = group.optJSONArray("langs") ?: JSONArray()
+            val isRegionalMatch = (0 until langs.length()).any {
+                langs.optString(it).lowercase(Locale.ROOT) in wantedLanguages
+            }
+            val shouldLoad = (group.optBoolean("default_enabled") && !isIosOnly) || isRegionalMatch
+            if (!shouldLoad) continue
             val sources = group.optJSONArray("sources") ?: JSONArray()
             for (sourceIndex in 0 until sources.length()) {
                 val url = sources.optJSONObject(sourceIndex)?.optString("url").orEmpty()
@@ -140,7 +149,7 @@ object BraveFilterManager {
         }
         if (urls.isEmpty()) return null
 
-        val executor = Executors.newFixedThreadPool(6)
+        val executor = Executors.newFixedThreadPool(10)
         return try {
             val futures = urls.map { url ->
                 executor.submit(Callable { downloadText(url, MAX_LIST_BYTES) })
