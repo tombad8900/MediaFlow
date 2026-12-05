@@ -69,7 +69,7 @@ object PlayerBatchController {
                         )
                     } else {
                         val summary = repository.extractPlayersForTitle(appContext, engine, title, sourceId)
-                        if (summary.candidates > 0) succeeded++ else noPlayers++
+                        if (summary.directMediaSaved > 0) succeeded++ else noPlayers++
                         _state.value = _state.value.copy(lastFile = summary.filePath)
                     }
                 } catch (error: Exception) {
@@ -94,7 +94,7 @@ object PlayerBatchController {
             repository.logDiagnostic(
                 if (cancelled) "WARNING" else "SUCCESS", "PLAYER_BATCH",
                 if (cancelled) "أُلغي استخراج الدفعة" else "اكتمل استخراج الدفعة",
-                "processed=$processed; withPlayers=$succeeded; noPlayers=$noPlayers; failed=$failed; total=${titles.size}"
+                "processed=$processed; withDirectMedia=$succeeded; playerPagesOnlyOrNone=$noPlayers; failed=$failed; total=${titles.size}"
             )
         }
     }
