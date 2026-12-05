@@ -183,3 +183,5 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - 2026-12-05: Verified both repositories, created isolated branch `chatgpt/webhook-mediaflow-foundation` from `today/mediaflow-core-rebuild`, retrieved the completed APK analysis artifact, and documented initial static findings.
 
 - 2026-12-05: Fixed the Web Hook analysis workflow's feature-index step to use standard `grep` instead of unavailable `rg`; a new analysis run was queued. Also recorded the original offline screen, crash dialog, and logcat-clearing/broadcast behavior in the audit.
+
+- 2026-12-05: User clarified a strict preservation requirement: do not label existing Web Hook behavior a defect merely because it is unconventional or conflicts with general security preferences. Existing behavior must be understood by purpose and tested in its real context. Do not remove, disable, replace or narrow any behavior without explicit user approval. Strengthening means adding reliability, diagnostics, controls, compatibility and optional safer paths while preserving the original behavior and its use cases.
