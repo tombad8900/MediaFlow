@@ -237,3 +237,16 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - CI: Android CI run `47556057265` was observed in progress; Unit Tests and APK build results are not yet verified.
 - Important limitation: JVM tests validate the policy decisions, not an actual Android WebView redirect lifecycle or a live third-party player. Device/runtime verification remains outstanding.
 - Status: جاري; do not mark external player behavior complete until CI passes and the positive/negative runtime cases are exercised.
+
+
+## 2026-12-05 — Web Hook batch 1: safe blocked-navigation diagnostics
+
+- Scope: prerequisite diagnostic improvement before WH-001/002/014/015/021 implementation.
+- Branch: `chatgpt/webhook-mediaflow-batch1`, forked from `chatgpt/webhook-mediaflow-foundation` at `bdf4b6a35f703b19d1f86a0f3406c6abf1569d62`.
+- Implemented in commit: `6d3475aadd50299f8a8dae7d06e5b960081c9d8c`.
+- Changed: `HiddenWebViewExtractor.kt`, `PlayerNavigationPolicy.kt`, `PlayerNavigationPolicyTest.kt`, and Android CI branch filter.
+- Diagnostic behavior: `PLAYER_EXTRACT` now includes up to ten blocked navigation labels with host (or scheme) and fixed reason. It intentionally omits path, query, fragment, user-info, cookies, and tokens. Existing blocked-navigation count remains.
+- Preserved: `PlayerNavigationPolicy`, observed-player allowlist, three-hop cap, automatic activation timing, visited-page handling, and existing ad/tracker request blocking.
+- Verification: JVM tests and CI are pending; the Git-data ref update itself did not create a push-triggered Actions run. A subsequent contents commit on this branch is needed to trigger CI for the accumulated branch state.
+- Phone test: pending. The negative test must show the rejected target host and reason in `PLAYER_EXTRACT`.
+- Status: diagnostic implementation committed; not accepted until CI and phone verification.
