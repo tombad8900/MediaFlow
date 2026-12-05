@@ -171,3 +171,6 @@ Status: جاري. Requirement: diagnose why the My-Ciima player reports Brave pr
 - Bumped Android versionCode from 7 to 8. Existing Room database and title JSON files are not modified by this diagnostics change.
 - Files changed: `BraveFilterManager.kt`, `MediaPlayerScreen.kt`, `app/build.gradle.kts`.
 - Pending: inspect generated diff, run CI build/tests, fix any compile errors, then deliver the v8 APK artifact. Device validation pending; no claim yet that Brave blocks the site's detection.
+
+
+- 2026-12-05: CI run `47527617626` failed in Kotlin compilation because `MediaPlayerScreen.kt` used `rememberCoroutineScope()` without importing it. Restored the missing `androidx.compose.runtime.rememberCoroutineScope` import in commit `ca766e7b1d1ff9190fcd181e7e43242ff6e8607f`. No filter logic changed. A fresh CI run is required; v8 APK remains unavailable until tests, assemble, and artifact upload pass.
