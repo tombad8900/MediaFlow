@@ -22,8 +22,9 @@ import kotlin.coroutines.resume
  *
  * The WebView is created off-screen and is never attached to any window, layout
  * or dialog, so nothing is ever visible. Pop-ups (window.open), JavaScript
- * dialogs, top-level navigation away from the title site, and generic
- * ad/tracker requests are blocked. No forms are submitted and no page controls
+ * dialogs, unobserved top-level navigation away from the title site, and generic
+ * ad/tracker requests are blocked. Exact external player URLs observed in the page
+ * may be followed as bounded extraction hops. No forms are submitted and no page controls
  * are clicked; sources requiring interaction remain player-page references.
  */
 class HiddenWebViewExtractor(private val appContext: Context) {
