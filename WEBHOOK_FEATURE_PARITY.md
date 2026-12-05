@@ -60,17 +60,18 @@ Never infer a later stage from an earlier one.
 
 | Item | Evidence | Status |
 |---|---|---|
-| Hidden WebView external player-page hop expansion | Commits b352fe7e08b031d99483bcf9ace387ee2418339e and 8898e7600de8daa0d0254dc3f8a42e39fcad3e67 | Reimplemented/adapted in code; runtime parity not proven |
+| Hidden WebView external player-page hop expansion and navigation guard | Commits b352fe7e08b031d99483bcf9ace387ee2418339e, 29749c5d8effc7df04b9a2c0c08c408a6f39c468, and PlayerNavigationPolicy test commits | Policy extracted and wired; JVM tests added; CI/device behavior pending |
 | CI build and Unit Tests for commit 0a70c5dc1788fd48fccecc0458091412c897e3de | Workflow run 47552585696: all steps success | CI-level test only |
 | Debug APK artifact | Artifact ID 15947020010 | Built; not evidence of parity |
 
 ## Current next task
 
-Validate external player-page hops:
-1. Positive case: a cross-host player URL explicitly observed in the source page is followed within configured hop limits.
-2. Negative case: an unobserved external top-level URL remains blocked.
-3. Record test names, exact inputs/fixtures, outcomes and commit SHA.
-4. Update this matrix and CHANGELOG. Do not mark full Web Hook parity.
+Complete external player-page hop validation:
+1. Wait for Android CI run 47556057265 and record its actual result.
+2. Positive runtime case: a cross-host player URL explicitly observed in the source page is followed within configured hop limits.
+3. Negative runtime case: an unobserved external top-level URL remains blocked.
+4. Record test names, exact inputs/fixtures, outcomes and commit SHA.
+5. Do not mark full Web Hook parity from JVM policy tests alone.
 
 ## Coverage rule
 
