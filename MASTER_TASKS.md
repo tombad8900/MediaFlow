@@ -2,7 +2,7 @@
 
 ## Current project status
 - Status: جاري
-- Current focus: Fix scan lifecycle so a website scan survives navigation between app tabs; player extraction proof remains active (crawl-prioritization paused)
+- Current focus: Integrate Brave's official default filter subscriptions into the existing player WebView; verify scan lifecycle on device after the successful versionCode 6 build.
 - Repository: https://github.com/tombad8900/MediaFlow
 - Active branch: main
 
@@ -158,3 +158,8 @@ The CI run for commit `9043e40f2e544f24724d8e88be15c35a94c1b65f` failed during K
 The current player WebView uses a hard-coded host denylist in `MediaPlayerScreen.kt`. Investigated Brave's official `adblock-rust` engine and Android JNI options. A Kotlin/JNI wrapper (`mlm-games/adblock-rs-kt-wrapper`, MPL-2.0) claims to expose Brave adblock-rust network decisions, redirects, cosmetics, scriptlets, and multi-ABI native libraries, but its published build metadata requires Java/Kotlin 21 while MediaFlow currently builds with Java 17. Its repository is also very new and has no releases, so compatibility and artifact provenance must be verified before adding it. A second Android library (`Edsuns/AdblockAndroid`) supports EasyList/AdGuard filters and element hiding but is based on older Brave ad-block code and its upstream last push was 2021. No ad-block dependency has been added and the existing behavior remains unchanged.
 
 - 2026-12-05: Restored the missing `rememberCoroutineScope` import used only by the source editor dialog after CI identified the exact compiler error. Source commit: `740e414cfb83b26618a917787833e73261415121`. Android CI run `47524826375` is still in progress at the Unit tests step; no APK is available yet.
+
+
+### 2026-12-05 - Brave default filter integration (first implementation pass)
+
+The user clarified that MediaFlow should use Brave's filter lists only, not embed the Brave browser. Inspected Brave's official `adblock-resources/filter_lists/list_catalog.json`; selected only the two default subscription groups: `Brave Default Adblock Filters` and `Brave Default Privacy Filters`, which provide EasyList, EasyPrivacy, Brave Unbreak/Specific/Social/Android-specific, and the default uBlock Origin sources. Added `io.github.mlm-games:adblock:0.1.3` (MPL-2.0 JNI wrapper around Brave adblock-rust) and changed GitHub Actions to JDK 21 as required by that wrapper. Added `BraveFilterManager.kt` to fetch/cache Brave's default catalog subscriptions, load the bundled resources, compile/cache the filter engine, and refresh stale lists. Updated player WebView interception to consult Brave rules, inject cosmetic CSS/scriptlets, honor filter redirects where the engine returns data URLs, and preserve media requests from blocking; the prior host denylist remains only as a fallback when the engine is unavailable. Bumped versionCode to 7. Build and runtime validation are pending. Important risk: the JNI wrapper is a relatively new dependency; CI must prove artifact resolution and APK packaging, then device testing must confirm the native library loads on arm64 and does not break player playback.
