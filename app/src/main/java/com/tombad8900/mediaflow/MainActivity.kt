@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.sp
 import com.tombad8900.mediaflow.data.MediaFlowDatabase
 import com.tombad8900.mediaflow.BuildConfig
 import com.tombad8900.mediaflow.data.MediaFlowRepository
+import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
+import com.tombad8900.mediaflow.ui.player.MediaPlayerScreen
+import androidx.compose.runtime.collectAsState
 import com.tombad8900.mediaflow.ui.sources.SourcesScreen
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
 import kotlinx.coroutines.launch
@@ -133,6 +136,7 @@ private fun MediaFlowApp() {
                     MediaFlowHeader()
                     when (selectedDestination) {
                         MainDestination.Library -> LibraryScreen(
+                            repository = repository,
                             onOpenSources = { destination = MainDestination.Sources.name }
                         )
                         MainDestination.Sources -> SourcesScreen(repository = repository)
@@ -177,48 +181,98 @@ private fun MediaFlowHeader() {
 }
 
 @Composable
-private fun LibraryScreen(onOpenSources: () -> Unit) {
+private fun LibraryScreen(
+    repository: MediaFlowRepository,
+    onOpenSources: () -> Unit
+) {
+    val titles by repository.titles.observeAll().collectAsState(initial = emptyList())
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("الكل") }
+    var selectedTitle by remember { mutableStateOf<MediaTitleEntity?>(null) }
     val filters = listOf("الكل", "أفلام", "مسلسلات")
+    val visibleTitles = titles.filter { title ->
+        val matchesQuery = searchQuery.isBlank() ||
+            title.title.contains(searchQuery, ignoreCase = true) ||
+            title.normalizedTitle.contains(searchQuery, ignoreCase = true)
+        val matchesType = when (selectedFilter) {
+            "أفلام" -> title.contentType == "movie"
+            "مسلسلات" -> title.contentType == "series" || title.contentType == "episode"
+            else -> true
+        }
+        matchesQuery && matchesType
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 20.dp)
-    ) {
-        Text(
-            text = "مكتبتك",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MediaFlowNavy
+    val activeTitle = selectedTitle
+    if (activeTitle != null) {
+        MediaPlayerScreen(
+            title = activeTitle,
+            repository = repository,
+            onBack = { selectedTitle = null }
         )
-        Spacer(Modifier.height(14.dp))
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            placeholder = { Text("ابحث عن فيلم أو مسلسل") },
-            label = { Text("بحث") }
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            filters.forEach { filter ->
-                FilterChip(
-                    selected = selectedFilter == filter,
-                    onClick = { selectedFilter = filter },
-                    label = { Text(filter) }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 20.dp)
+        ) {
+            Text(
+                text = "مكتبتك",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MediaFlowNavy
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                placeholder = { Text("ابحث عن فيلم أو مسلسل") },
+                label = { Text("بحث") }
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                filters.forEach { filter ->
+                    FilterChip(
+                        selected = selectedFilter == filter,
+                        onClick = { selectedFilter = filter },
+                        label = { Text(filter) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            if (visibleTitles.isEmpty()) {
+                EmptyLibraryCard(onOpenSources = onOpenSources)
+            } else {
+                Text(
+                    "الأعمال المحفوظة (${visibleTitles.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MediaFlowNavy
                 )
+                Spacer(Modifier.height(10.dp))
+                visibleTitles.forEach { title ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        onClick = { selectedTitle = title }
+                    ) {
+                        Column(Modifier.padding(15.dp)) {
+                            Text(title.title, color = MediaFlowNavy, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "${if (title.contentType == "movie") "فيلم" else if (title.contentType == "series") "مسلسل" else title.contentType} • اضغط لاختبار المشغلات",
+                                color = MediaFlowMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             }
         }
-
-        Spacer(Modifier.height(22.dp))
-        EmptyLibraryCard(onOpenSources = onOpenSources)
     }
 }
 
