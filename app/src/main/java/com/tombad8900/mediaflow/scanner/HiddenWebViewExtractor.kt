@@ -36,9 +36,9 @@ class HiddenWebViewExtractor(private val appContext: Context) {
     ): PlayerExtractionResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { continuation ->
             val collected = linkedMapOf<String, PlayerCandidate>()
+            val visitedPlayerPages = mutableSetOf(pageUrl)
             var blockedRequests = 0
             var blockedNavigations = 0
-            var titlePage = true
             var probePending = false
             var hops = 0
             var completed = false
@@ -69,31 +69,38 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 webView.evaluateJavascript(EXTRACT_SCRIPT) { raw ->
                     if (completed) return@evaluateJavascript
                     val found = parseScriptCandidates(raw).map { candidate ->
-                        if (candidate.kind == "media") candidate.copy(status = ExtractionStatus.UNPLAYABLE, failureReason = "not_verified")
-                        else candidate.copy(status = ExtractionStatus.PLAYER_PAGE)
+                        if (candidate.kind == "media") {
+                            candidate.copy(status = ExtractionStatus.UNPLAYABLE, failureReason = "not_verified")
+                        } else {
+                            candidate.copy(status = ExtractionStatus.PLAYER_PAGE)
+                        }
                     }
                     found.forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
-                    val mediaFound = collected.values.any { it.kind == "media" }
-                    if (mediaFound) {
+                    if (collected.values.any { it.kind == "media" }) {
                         complete("webview-hidden", "candidates=${collected.size}; reason=media_requires_http_verification")
                         return@evaluateJavascript
                     }
-                    if (hops >= maxHops) {
-                        complete("webview-hidden", "candidates=${collected.size}; reason=hop_limit")
-                        return@evaluateJavascript
+
+                    val hop = if (hops < maxHops) {
+                        found.firstOrNull {
+                            it.kind == "player_page" &&
+                                it.url !in visitedPlayerPages &&
+                                sameSite(hostOf(it.url), rootHost) &&
+                                !isBlockedHost(hostOf(it.url))
+                        }
+                    } else {
+                        null
                     }
-                    val hop = found.firstOrNull {
-                        it.kind == "player_page" && it.url != pageUrl && it.url != currentUrl &&
-                            !isBlockedHost(hostOf(it.url))
-                    }
-                    if (titlePage && hop != null) {
-                        // Follow only the observed player reference; never follow arbitrary page redirects.
-                        titlePage = false
+
+                    if (hop != null) {
+                        // Follow only observed, unvisited same-site player references.
+                        // Never follow arbitrary redirects or cross-site navigation.
+                        visitedPlayerPages.add(hop.url)
                         hops++
                         webView.loadUrl(hop.url)
                         return@evaluateJavascript
                     }
-                    complete("webview-hidden", "candidates=${collected.size}")
+                    complete("webview-hidden", "candidates=${collected.size}; reason=no_more_allowed_player_pages")
                 }
             }
 
@@ -107,16 +114,34 @@ class HiddenWebViewExtractor(private val appContext: Context) {
 
             webView.webChromeClient = object : WebChromeClient() {
                 override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                    result?.cancel(); return true
+                    result?.cancel()
+                    return true
                 }
+
                 override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                    result?.cancel(); return true
+                    result?.cancel()
+                    return true
                 }
-                override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?): Boolean {
-                    result?.cancel(); return true
+
+                override fun onJsPrompt(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    defaultValue: String?,
+                    result: JsPromptResult?
+                ): Boolean {
+                    result?.cancel()
+                    return true
                 }
-                override fun onJsBeforeUnload(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                    result?.cancel(); return true
+
+                override fun onJsBeforeUnload(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?
+                ): Boolean {
+                    result?.cancel()
+                    return true
                 }
             }
 
@@ -135,11 +160,18 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                     return false
                 }
 
-                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
                     val host = request?.url?.host?.lowercase(Locale.ROOT) ?: return null
                     if (isBlockedHost(host)) {
                         blockedRequests++
-                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        )
                     }
                     return null
                 }
