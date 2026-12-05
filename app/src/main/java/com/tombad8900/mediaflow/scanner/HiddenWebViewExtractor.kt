@@ -82,20 +82,14 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         return@evaluateJavascript
                     }
 
-                    val hop = if (hops < maxHops) {
-                        found.firstOrNull {
-                            it.kind == "player_page" &&
-                                it.url !in visitedPlayerPages &&
-                                isHttpPlayerPage(it.url) &&
-                                !isBlockedHost(hostOf(it.url))
-                        }
-                    } else {
-                        null
+                    val hop = found.firstOrNull {
+                        it.kind == "player_page" &&
+                            PlayerNavigationPolicy.isAllowedHop(it.url, visitedPlayerPages, hops, maxHops)
                     }
 
                     if (hop != null) {
-                        // Follow only observed, unvisited same-site player references.
-                        // Never follow arbitrary redirects or cross-site navigation.
+                        // Follow only observed, unvisited HTTP(S) player references.
+                        // External hosts are permitted only for exact observed player URLs.
                         visitedPlayerPages.add(hop.url)
                         hops++
                         webView.loadUrl(hop.url)
@@ -158,8 +152,9 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                     // was observed in the page as a player reference. This preserves
                     // legitimate external embed providers without opening arbitrary navigation.
                     if (request.isForMainFrame &&
-                        !sameSite(url.host?.lowercase(Locale.ROOT).orEmpty(), rootHost) &&
-                        url.toString() !in visitedPlayerPages
+                        !PlayerNavigationPolicy.isAllowedMainFrameNavigation(
+                            url.toString(), rootHost, visitedPlayerPages
+                        )
                     ) {
                         blockedNavigations++
                         return true
@@ -172,7 +167,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
                     val host = request?.url?.host?.lowercase(Locale.ROOT) ?: return null
-                    if (isBlockedHost(host)) {
+                    if (PlayerNavigationPolicy.isBlockedHost(host)) {
                         blockedRequests++
                         return WebResourceResponse(
                             "text/plain",
@@ -205,40 +200,5 @@ class HiddenWebViewExtractor(private val appContext: Context) {
         }
     }
 
-    private fun isHttpPlayerPage(url: String): Boolean {
-        val parsed = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-        return (parsed.scheme.equals("http", true) || parsed.scheme.equals("https", true)) &&
-            !parsed.host.isNullOrBlank()
-    }
 
-    private fun isBlockedHost(host: String): Boolean =
-        BLOCKED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
-
-    private companion object {
-        /** Generic, site-independent ad/tracker networks. Requests to these hosts are dropped. */
-        val BLOCKED_HOST_SUFFIXES = listOf(
-            "doubleclick.net",
-            "googlesyndication.com",
-            "google-analytics.com",
-            "googletagmanager.com",
-            "googletagservices.com",
-            "adservice.google.com",
-            "facebook.net",
-            "ads-twitter.com",
-            "adnxs.com",
-            "adsrvr.org",
-            "advertising.com",
-            "popads.net",
-            "popcash.net",
-            "propellerads.com",
-            "outbrain.com",
-            "taboola.com",
-            "criteo.com",
-            "criteo.net",
-            "scorecardresearch.com",
-            "quantserve.com",
-            "clarity.ms",
-            "mc.yandex.ru"
-        )
-    }
 }
