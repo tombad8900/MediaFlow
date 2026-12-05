@@ -9,15 +9,31 @@ class WebsiteUrlNormalizerTest {
         assertEquals("https://example.test/path", WebsiteUrlNormalizer.normalize(" example.test/path "))
     }
 
+    @Test fun `accepts host and port without mistaking port for a scheme`() {
+        assertEquals("https://example.com:8080", WebsiteUrlNormalizer.normalize("example.com:8080"))
+        assertEquals("https://localhost:3000", WebsiteUrlNormalizer.normalize("localhost:3000"))
+        assertEquals("https://example.com:8080/path", WebsiteUrlNormalizer.normalize("example.com:8080/path"))
+    }
+
     @Test fun `preserves explicit http and https schemes`() {
         assertEquals("http://example.test", WebsiteUrlNormalizer.normalize("http://example.test"))
         assertEquals("https://example.test", WebsiteUrlNormalizer.normalize("https://example.test"))
     }
 
-    @Test fun `rejects unsupported schemes and malformed hosts`() {
+    @Test fun `rejects executable local and unsupported schemes`() {
+        assertNull(WebsiteUrlNormalizer.normalize("javascript:alert(1)"))
+        assertNull(WebsiteUrlNormalizer.normalize("javascript:123"))
+        assertNull(WebsiteUrlNormalizer.normalize("file:///etc/passwd"))
+        assertNull(WebsiteUrlNormalizer.normalize("intent://example.test"))
         assertNull(WebsiteUrlNormalizer.normalize("ftp://example.test"))
+        assertNull(WebsiteUrlNormalizer.normalize("data:text/html,test"))
+    }
+
+    @Test fun `rejects malformed hosts`() {
         assertNull(WebsiteUrlNormalizer.normalize("https://"))
         assertNull(WebsiteUrlNormalizer.normalize(""))
+        assertNull(WebsiteUrlNormalizer.normalize("example.com:"))
+        assertNull(WebsiteUrlNormalizer.normalize("example.com:abc"))
     }
 
     @Test fun `rejects embedded user info`() {
