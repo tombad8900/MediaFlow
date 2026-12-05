@@ -1,5 +1,27 @@
 # Web Hook → MediaFlow Change Log
 
+## 2026-12-05 — Batch 1: WH-001, WH-002, WH-014, WH-015, WH-021
+
+- Work branch: `chatgpt/webhook-mediaflow-batch1`, forked from the approved foundation branch at `bdf4b6a35f703b19d1f86a0f3406c6abf1569d62`.
+- Original evidence read before coding:
+  - WH-001: `HomeActivity.initializeLogic()` URL button listener.
+  - WH-002: `HomeActivity.initialize()` and `initializeLogic()` WebView settings.
+  - WH-014: `HomeActivity.initialize()` / `DownloadListener.onDownloadStart()`.
+  - WH-015: `HomeActivity.initialize()` / `WebChromeClient.onCreateWindow()`.
+  - WH-021: `MainActivity.initializeLogic()`, `SketchwareUtil.isConnected()`, and `NoWifiActivity.initialize()`.
+- Implemented:
+  - URL entry normalizes missing schemes to HTTPS; same normalizer is used by the source editor.
+  - Added an embedded WebView browser in Sources with JavaScript and DOM storage, original file/content access and related database/zoom/image settings.
+  - Added Android `ACTION_VIEW` download handoff and JavaScript popup WebView dialogs.
+  - Added ConnectivityManager monitoring and a dedicated Compose offline screen. The implementation contains no Pastebin request, package-name check, or remote kill switch.
+  - Added safe blocked-navigation diagnostics: up to ten host/scheme + reason labels; no path, query, fragment, user-info, cookies or tokens.
+- Code commits: `6d3475aadd50299f8a8dae7d06e5b960081c9d8c`, `9131ce217241d60eaa84f8b8daacd3d1814f8ef1`, `2a8b9dc7cfe8cff865b004bc8966d16eb81e3699`, `c127073e1e0e4ee9e5c280c15917b532bd8e5bab`, `eb53ce1adbc4828bbd3a9f86d93e2ea87633bbe4`, `2403e1b5ced4d45494e6d6f62b2b636f389766f4`, `124b438fec87f1e8e385da9164a382d84540db6b`, `ebfd09bdad3bc32bdb247bcb17b6560ecbbde1f6`, `50df358bbcbb6d292dcb43beb27a08db137329d0`, `af68040677da33764bcb442d62925dd12c1f04c9`.
+- Final CI: `47563014543` — success; Unit Tests, Assemble debug APK and artifact upload succeeded. Commit: `af68040677da33764bcb442d62925dd12c1f04c9`.
+- APK artifact: `mediaflow-debug-apk`, ID `15951241222`, SHA-256 `f9911a9ab33f29dff03d99292a230bf37f01ecc00d4c27f1d9a203760a51c0df`; versionCode 8.
+- Intermediate CI failures were corrected: stale diagnostic assertion, misplaced browser dialog block, and incorrect WebSettings supportZoom property usage. Final CI passed after the corrections.
+- Preservation: PlayerNavigationPolicy decisions, hidden-extractor activation timing, visited-page handling and three-hop limit unchanged; PlayerBatchController and existing extraction/playback flow untouched.
+- Phone tests for all five capabilities remain pending. No parity-complete claim is made.
+
 This is an evidence log, not a list of intentions. Record only changes and test results that actually occurred.
 
 ## 2026-12-05 — Continuity and preservation framework

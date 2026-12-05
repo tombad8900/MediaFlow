@@ -3,7 +3,8 @@
 Last updated: 2026-12-05  
 Reference APK: web.hook v1.0, versionCode 1  
 Reference repository: https://github.com/tombad8900/WebHook-Android-Analysis  
-Development branch: chatgpt/webhook-mediaflow-foundation
+Development base branch: chatgpt/webhook-mediaflow-foundation
+Batch 1 implementation branch: chatgpt/webhook-mediaflow-batch1
 
 ## Purpose and status rules
 
@@ -26,8 +27,8 @@ Never infer a later stage from an earlier one.
 
 | ID | Web Hook capability / observed behavior | Original evidence | MediaFlow counterpart | Current status | Required parity evidence |
 |---|---|---|---|---|---|
-| WH-001 | Enter website URL and normalize missing scheme to HTTPS | Static audit of MainActivity/HomeActivity | Existing source/browser flows; exact entry point to map | تم تحليلها | Same URL acceptance and normalization cases |
-| WH-002 | Embedded Android WebView with JavaScript and DOM storage | Static audit | Browser and hidden WebView extraction | تم تحليلها | Settings and page-execution comparison |
+| WH-001 | Enter website URL and normalize missing scheme to HTTPS | `HomeActivity.java` — `initializeLogic()`, URL button listener | `WebsiteUrlNormalizer.normalize()`; `WebsiteBrowserScreen`; `SourcesScreen.SourceEditorDialog` | أُعيد تنفيذها | JVM URL normalization tests pass in CI; phone URL-entry and page-load test pending |
+| WH-002 | Embedded Android WebView with JavaScript and DOM storage | `HomeActivity.java` — `initialize()`, `initializeLogic()` | `WebsiteBrowserScreen.createBrowserWebView()` with JavaScript, DOM storage, database, zoom, image, and original file/content access settings | أُعيد تنفيذها | Phone test on a JavaScript + DOM-storage-dependent page pending |
 | WH-003 | Capture current document HTML after page load | HTMLOUT bridge and documentElement.outerHTML | Full-page archive parity not proven | تم تحليلها | Capture same test page and compare DOM |
 | WH-004 | JavaScript bridge HTMLOUT.process accepts capture payload | Decompiled bridge | Hidden WebView bridge differs; compatibility unproven | تم تحليلها | Payload schema and bridge tests |
 | WH-005 | Discover link[href], script[src], img[src], source[src], video[src], audio[src] | Static capture script | Existing scanners/extractors may overlap; complete parity unproven | تم تحليلها | Per-selector fixture tests |
@@ -39,14 +40,14 @@ Never infer a later stage from an earlier one.
 | WH-011 | Rewrite captured HTML URLs to local filenames | Static audit | Full offline archive rewriting unproven | تم تحليلها | Local replay test |
 | WH-012 | Per-host archive folder in public Web Hook directory | Static audit | Title JSON export exists; archive layout unproven | تم تحليلها | Android storage and external access test |
 | WH-013 | Progress, successful filenames, failures and result dialog | Static audit | Diagnostics/progress exist; exact capture parity unknown | تم تحليلها | User-visible progress/result comparison |
-| WH-014 | WebView download listener opens Android VIEW intent | Static audit | Counterpart unknown | تم تحليلها | Download handoff test |
-| WH-015 | JavaScript-created popup window/dialog WebView | Static audit | Hidden WebView popup behavior differs; parity unproven | تم تحليلها | Popup-dependent site test |
+| WH-014 | WebView download listener opens Android VIEW intent | `HomeActivity.java` — `initialize()`, `DownloadListener.onDownloadStart()` | `WebsiteBrowserScreen.createBrowserWebView()` installs `DownloadListener` and opens `Intent.ACTION_VIEW` for HTTP(S) download URLs | أُعيد تنفيذها | Phone test of an actual downloadable file and Android VIEW handoff pending |
+| WH-015 | JavaScript-created popup window/dialog WebView | `HomeActivity.java` — `initialize()`, `WebChromeClient.onCreateWindow()` | `WebsiteBrowserScreen.createBrowserWebView()` creates a secondary WebView and displays it in a Compose Dialog | أُعيد تنفيذها | Phone test of a JavaScript `window.open()` popup and close lifecycle pending |
 | WH-016 | CookieManager page cookie string passed to asset requests, including cross-host | Static audit | Cookie handling mapping unknown | تم تحليلها | Same-host and cross-host authenticated asset tests |
 | WH-017 | Permissive TLS controller exists | RequestNetworkController; callers not fully traced | Runtime usage unknown | غير محسوم | Trace all call sites and runtime paths |
 | WH-018 | HTTPS-to-HTTP retry path | Static audit | Counterpart unknown | تم تحليلها | Compatibility test and observable fallback |
 | WH-019 | Accept responses below HTTP 400 without strict MIME gate | Static audit | Response handling differs; parity unknown | تم تحليلها | Nonstandard valid response fixtures |
 | WH-020 | Animated launcher/splash flow | Lottie/gradient/shimmer resources | MediaFlow identity redesign; UX mapping pending | تم تحليلها | Record original behavior and approved redesign |
-| WH-021 | Connectivity check and dedicated offline activity | Static audit | Offline/library behavior partly documented | تم تحليلها | Offline launch and local-library test |
+| WH-021 | Connectivity check and dedicated offline activity | `MainActivity.java` — `initializeLogic()`; `SketchwareUtil.java` — `isConnected()`; `NoWifiActivity.java` — `initialize()` | `MainActivity` ConnectivityManager callbacks, `NetworkConnectivityPolicy`, and dedicated Compose `OfflineScreen`; no package-name check or Pastebin request | أُعيد تنفيذها | JVM connectivity policy test passes in CI; airplane-mode/offline and reconnection phone test pending |
 | WH-022 | Navigation drawer with creator/community links | Static audit | UI redesign mapping pending | تم تحليلها | Record destinations and approved mapping |
 | WH-023 | First-run dialog with three community links and click-count state | Static audit | Counterpart unknown | تم تحليلها | First-run state and link behavior |
 | WH-024 | Remote JSON flag can terminate app when show=true | Static audit; purpose unknown | Counterpart not mapped | تم تحليلها | Discover purpose, timing and failure semantics |
@@ -66,12 +67,14 @@ Never infer a later stage from an earlier one.
 
 ## Current next task
 
-Complete external player-page hop validation:
-1. Wait for Android CI run 47556057265 and record its actual result.
-2. Positive runtime case: a cross-host player URL explicitly observed in the source page is followed within configured hop limits.
-3. Negative runtime case: an unobserved external top-level URL remains blocked.
-4. Record test names, exact inputs/fixtures, outcomes and commit SHA.
-5. Do not mark full Web Hook parity from JVM policy tests alone.
+Complete the five Batch 1 phone acceptance checks on the APK from CI run `47563014543` (versionCode 8):
+1. WH-001: enter `example.com`; verify it becomes `https://example.com` and loads inside MediaFlow.
+2. WH-002: open a page whose interaction depends on JavaScript and DOM storage; verify its controls work and stored state survives reload where applicable.
+3. WH-014: tap a direct downloadable file; verify Android receives an `ACTION_VIEW` handoff.
+4. WH-015: open a JavaScript-created popup; verify a secondary WebView appears in a dialog and closes cleanly.
+5. WH-021: disable all network connectivity; verify the offline screen appears, then restore connectivity and verify the app returns automatically.
+
+The five features are reimplemented and connected, but none is marked phone-tested or parity-verified yet. Do not begin Batch 2 until the user authorizes it.
 
 ## Coverage rule
 

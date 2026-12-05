@@ -250,3 +250,46 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Verification: JVM tests and CI are pending; the Git-data ref update itself did not create a push-triggered Actions run. A subsequent contents commit on this branch is needed to trigger CI for the accumulated branch state.
 - Phone test: pending. The negative test must show the rejected target host and reason in `PLAYER_EXTRACT`.
 - Status: diagnostic implementation committed; not accepted until CI and phone verification.
+
+
+## 2026-12-05 — Web Hook Batch 1 (WH-001, WH-002, WH-014, WH-015, WH-021)
+
+- Status: جاري — implementation and final CI succeeded; all five phone acceptance tests remain pending.
+- Branch: `chatgpt/webhook-mediaflow-batch1`, created from `chatgpt/webhook-mediaflow-foundation` at `bdf4b6a35f703b19d1f86a0f3406c6abf1569d62`. No merge to main.
+- Exact scope: WH-001 URL entry/HTTPS normalization; WH-002 embedded WebView JavaScript/DOM storage; WH-014 WebView download handoff to Android VIEW; WH-015 JavaScript popup WebView; WH-021 connectivity/offline route.
+- Original source paths and functions read before implementation:
+  - WH-001: `webhook-decompile/decompiled/sources/web/hook/HomeActivity.java` — `initializeLogic()`, URL-entry button listener.
+  - WH-002: same file — `initialize()` and `initializeLogic()`, WebView settings.
+  - WH-014: same file — `initialize()`, `DownloadListener.onDownloadStart()`.
+  - WH-015: same file — `initialize()`, `WebChromeClient.onCreateWindow()`.
+  - WH-021: `MainActivity.java` — `initializeLogic()`; `SketchwareUtil.java` — `isConnected()`; `NoWifiActivity.java` — `initialize()`.
+- Implementation:
+  - WH-001: `WebsiteUrlNormalizer.kt` adds HTTPS when scheme is absent; rejects unsupported schemes, malformed hosts and embedded user-info. Used by the new browser address field and source editor.
+  - WH-002: `WebsiteBrowserScreen.kt` embeds WebView with JavaScript, DOM storage, database, zoom and image settings. Original file/content access capability is retained in this browser surface.
+  - WH-014: browser WebView DownloadListener sends HTTP(S) download URLs to Android with `Intent.ACTION_VIEW`; diagnostics retain host only.
+  - WH-015: `WebChromeClient.onCreateWindow()` creates a second WebView and presents it in a Compose Dialog; popup WebView reuses the ChromeClient for nested popups.
+  - WH-021: `MainActivity` observes ConnectivityManager and routes to a dedicated Compose offline screen; network-state permission and pure connectivity policy added. No Pastebin request, package-name check, or remote kill-switch behavior was added.
+- First commit of the batch was the requested safe blocked-navigation diagnostic improvement: `6d3475aadd50299f8a8dae7d06e5b960081c9d8c`. It records up to ten blocked targets as host/scheme plus reason; it omits path, query, fragment, user-info, cookies and tokens. `PLAYER_EXTRACT` receives the details through the existing result.detail path.
+- Relevant implementation commits:
+  - Diagnostics: `6d3475aadd50299f8a8dae7d06e5b960081c9d8c`; diagnostic test correction `7569bb0257882aa68ed8f6242ea654d2adc79730`, `f8c57b0664d6262cd68afc824e458c411aab47a6`.
+  - WH-001 URL normalizer + JVM tests: `9131ce217241d60eaa84f8b8daacd3d1814f8ef1`.
+  - WH-002/014/015 browser component: `2a8b9dc7cfe8cff865b004bc8966d16eb81e3699`; SourcesScreen integration `c127073e1e0e4ee9e5c280c15917b532bd8e5bab`; scope correction `aababef69953df4dfd21c7e04344b185cc52b3fb`; download diagnostic correction `c1756dea8fc8167a54c40452595a62c02da78316`; preservation settings/network semantics `ebfd09bdad3bc32bdb247bcb17b6560ecbbde1f6`; WebSettings setter correction `af68040677da33764bcb442d62925dd12c1f04c9`.
+  - WH-021 network permission `eb53ce1adbc4828bbd3a9f86d93e2ea87633bbe4`; policy + JVM test `2403e1b5ced4d45494e6d6f62b2b636f389766f4`; MainActivity/offline route `124b438fec87f1e8e385da9164a382d84540db6b`.
+  - Phone-test build version bump: `50df358bbcbb6d292dcb43beb27a08db137329d0` (versionCode 8).
+- Final CI: run `47563014543`, commit `af68040677da33764bcb442d62925dd12c1f04c9`, conclusion **success**. Unit Tests, Assemble debug APK, and Upload debug APK all succeeded.
+- Artifact: `mediaflow-debug-apk`, ID `15951241222`, digest `sha256:f9911a9ab33f29dff03d99292a230bf37f01ecc00d4c27f1d9a203760a51c0df`.
+- Intermediate failures and corrections:
+  - Initial diagnostic test expected an old URI scheme label; corrected to test a hostless JavaScript scheme and query redaction.
+  - Browser Dialog was initially placed outside `SourcesScreen`; moved inside the composable.
+  - Android `WebSettings.supportZoom` is a setter method, not a Kotlin property; changed to `setSupportZoom(true)`. Final run above passed.
+- Preservation checks: `PlayerNavigationPolicy` allow/deny methods unchanged; `HiddenWebViewExtractor` changes only replace the two blocked-navigation counter increments with diagnostic recording. Automatic activation, its timing, visited-page handling and maxHops=3 remain unchanged. PlayerBatchController and existing extraction/playback paths were not edited.
+- Phone tests: pending for all five capabilities. No capability is considered fully transferred or parity-verified until the user performs and reports its phone test.
+- Remaining: run the five phone tests on the versionCode 8 APK; capture screenshots and Diagnostics logs; update each feature's phone result. Do not start Batch 2 before user approval.
+- Complete: No.
+
+### Event log — Batch 1
+- 2026-12-05: Created isolated sub-branch from the approved foundation branch.
+- 2026-12-05: Added blocked-navigation host/reason diagnostics as the first batch commit.
+- 2026-12-05: Added URL normalization, embedded browser, Android download handoff and popup WebView.
+- 2026-12-05: Added connectivity monitoring and dedicated offline screen without remote kill-switch or package-name checks.
+- 2026-12-05: Final Android CI run 47563014543 succeeded; versionCode 8 APK artifact published. Phone verification remains pending.

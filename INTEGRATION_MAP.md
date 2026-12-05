@@ -3,7 +3,8 @@
 Last updated: 2026-12-05  
 Reference repository: https://github.com/tombad8900/WebHook-Android-Analysis  
 Target repository: https://github.com/tombad8900/MediaFlow  
-Active branch: chatgpt/webhook-mediaflow-foundation
+Base branch: chatgpt/webhook-mediaflow-foundation
+Batch 1 branch: chatgpt/webhook-mediaflow-batch1
 
 ## Purpose
 
@@ -15,11 +16,12 @@ A file existing in the repository does not mean its feature is integrated.
 
 | Web Hook area | Original implementation evidence | MediaFlow area / known component | Transfer method | Connection status | Verification |
 |---|---|---|---|---|---|
-| URL entry and browser | MainActivity/HomeActivity and embedded WebView | Website source management and browser components; exact call graph to inspect | To be determined | Not proven | Not proven |
-| HTML and asset capture | HTMLOUT bridge, page JavaScript capture, native download worker | No complete archive counterpart identified | Not implemented as proven parity | Not connected | None |
-| URL/resource normalization | Original capture worker | Existing URL handling in scanners/extractors; exact parity not established | Reimplementation/adaptation to verify | Partial/unknown | Fixture comparison required |
-| Player-page discovery | Original WebView loads pages and exposes page context | HttpPlayerExtractor and HiddenWebViewExtractor | MediaFlow-native reimplementation | Connected to extraction flow; exact Web Hook parity unproven | External-hop change has CI evidence only |
-| External player hops | Observed player/iframe references in page | HiddenWebViewExtractor + PlayerNavigationPolicy | Adapted MediaFlow implementation with pure policy extraction | Shared policy is wired into hop selection, main-frame navigation, and blocked-host checks | JVM policy tests added; Android CI run 47556057265 in progress; WebView runtime tests pending |
+| URL entry and browser | `HomeActivity.initializeLogic()` URL button listener | `WebsiteUrlNormalizer.normalize()`, `WebsiteBrowserScreen`, `SourcesScreen` browser entry point | MediaFlow-native reimplementation | Connected from Sources screen via «فتح المتصفح»; source editor also normalizes missing schemes | JVM normalization tests pass; phone URL-entry/page-load test pending |
+| Embedded WebView settings | `HomeActivity.initialize()` / `initializeLogic()` | `WebsiteBrowserScreen.createBrowserWebView()` | MediaFlow-native reimplementation | Connected from Sources screen; JavaScript and DOM storage enabled | CI success; phone JavaScript/DOM-storage test pending |
+| WebView downloads | `HomeActivity.initialize()` — `DownloadListener.onDownloadStart()` | `WebsiteBrowserScreen.createBrowserWebView()` DownloadListener | MediaFlow-native reimplementation | HTTP(S) download URLs handed to Android via `Intent.ACTION_VIEW` | CI success; phone download handoff pending |
+| WebView popups | `HomeActivity.initialize()` — `WebChromeClient.onCreateWindow()` | `WebsiteBrowserScreen.createBrowserWebView()` and popup Compose Dialog | MediaFlow-native reimplementation | Secondary WebView is displayed in an in-app dialog; ChromeClient reused for nested popups | CI success; phone `window.open()` test pending |
+| Connectivity/offline routing | `MainActivity.initializeLogic()`, `SketchwareUtil.isConnected()`, `NoWifiActivity.initialize()` | `MainActivity` ConnectivityManager callback, `NetworkConnectivityPolicy`, `OfflineScreen` | MediaFlow-native reimplementation | Connected at Activity lifecycle; no Pastebin request and no package-name check | JVM connectivity test and CI pass; airplane-mode/reconnect phone test pending |
+| External player hops | Observed player/iframe references in page | HiddenWebViewExtractor + PlayerNavigationPolicy | Adapted MediaFlow implementation with pure policy extraction | Shared policy is wired into hop selection, main-frame navigation, and blocked-host checks | JVM policy tests and CI pass; positive/negative WebView phone tests pending |
 | Direct media validation | Same original capability not established; inspect call paths | MediaSourceVerifier | MediaFlow-native capability | Existing MediaFlow workflow | Not Web Hook parity proof |
 | Background batch extraction | Direct Web Hook parity not established | PlayerBatchController | MediaFlow-native feature | Existing implementation documented elsewhere | Verify only if touched |
 | Playback | Web Hook opens browser/player context; native playback not established | Media3 playback screen | MediaFlow-native extension | Existing MediaFlow workflow | Device verification separate |
@@ -52,3 +54,15 @@ A file existing in the repository does not mean its feature is integrated.
 ## Required mapping fields
 
 Original feature ID; original class/method/resource and evidence; target file/class/method; transfer type; dependencies and Android API implications; actual caller/entry point; input/output contract; test and result; commit SHA; remaining gaps and behavior differences.
+
+## Batch 1 provenance and verification (2026-12-05)
+
+| Feature | MediaFlow implementation | Main commits | CI | Phone status |
+|---|---|---|---|---|
+| WH-001 | WebsiteUrlNormalizer + browser address field + source editor normalization | `9131ce217241d60eaa84f8b8daacd3d1814f8ef1`, `c127073e1e0e4ee9e5c280c15917b532bd8e5bab` | Run `47563014543` success | Pending |
+| WH-002 | JavaScript/DOM-enabled browser WebView | `2a8b9dc7cfe8cff865b004bc8966d16eb81e3699`, `ebfd09bdad3bc32bdb247bcb17b6560ecbbde1f6`, `af68040677da33764bcb442d62925dd12c1f04c9` | Run `47563014543` success | Pending |
+| WH-014 | DownloadListener → Android ACTION_VIEW | `2a8b9dc7cfe8cff865b004bc8966d16eb81e3699` | Run `47563014543` success | Pending |
+| WH-015 | Popup WebView + Compose Dialog | `2a8b9dc7cfe8cff865b004bc8966d16eb81e3699`, `c127073e1e0e4ee9e5c280c15917b532bd8e5bab` | Run `47563014543` success | Pending |
+| WH-021 | Connectivity callbacks + dedicated offline screen | `eb53ce1adbc4828bbd3a9f86d93e2ea87633bbe4`, `2403e1b5ced4d45494e6d6f62b2b636f389766f4`, `124b438fec87f1e8e385da9164a382d84540db6b` | Run `47563014543` success | Pending |
+
+The CI run above is for the cumulative branch head and validates the full Batch 1 source tree. It is not device parity evidence. No feature is marked fully transferred or verified until its phone acceptance test passes.
