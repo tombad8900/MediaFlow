@@ -19,7 +19,7 @@ A file existing in the repository does not mean its feature is integrated.
 | HTML and asset capture | HTMLOUT bridge, page JavaScript capture, native download worker | No complete archive counterpart identified | Not implemented as proven parity | Not connected | None |
 | URL/resource normalization | Original capture worker | Existing URL handling in scanners/extractors; exact parity not established | Reimplementation/adaptation to verify | Partial/unknown | Fixture comparison required |
 | Player-page discovery | Original WebView loads pages and exposes page context | HttpPlayerExtractor and HiddenWebViewExtractor | MediaFlow-native reimplementation | Connected to extraction flow; exact Web Hook parity unproven | External-hop change has CI evidence only |
-| External player hops | Observed player/iframe references in page | HiddenWebViewExtractor | Adapted MediaFlow implementation | Explicitly observed external HTTP(S) player URLs allowed as bounded hops | Positive and negative runtime tests pending |
+| External player hops | Observed player/iframe references in page | HiddenWebViewExtractor + PlayerNavigationPolicy | Adapted MediaFlow implementation with pure policy extraction | Shared policy is wired into hop selection, main-frame navigation, and blocked-host checks | JVM policy tests added; Android CI run 47556057265 in progress; WebView runtime tests pending |
 | Direct media validation | Same original capability not established; inspect call paths | MediaSourceVerifier | MediaFlow-native capability | Existing MediaFlow workflow | Not Web Hook parity proof |
 | Background batch extraction | Direct Web Hook parity not established | PlayerBatchController | MediaFlow-native feature | Existing implementation documented elsewhere | Verify only if touched |
 | Playback | Web Hook opens browser/player context; native playback not established | Media3 playback screen | MediaFlow-native extension | Existing MediaFlow workflow | Device verification separate |
@@ -33,6 +33,8 @@ A file existing in the repository does not mean its feature is integrated.
 |---|---|---|---|---|
 | HiddenWebViewExtractor.kt | MediaFlow | Adapted | b352fe7e08b031d99483bcf9ace387ee2418339e | Allows explicitly observed cross-host HTTP(S) player pages while retaining unobserved-navigation guard and hop bounds |
 | HiddenWebViewExtractor KDoc | MediaFlow | Documentation update | 8898e7600de8daa0d0254dc3f8a42e39fcad3e67 | Describes observed external player hops |
+| PlayerNavigationPolicy.kt | MediaFlow | Extracted pure navigation policy for testability | 1b39ca6, 5b02e95, 5b117d5 | Centralizes HTTP(S), exact observed URL, same-site/www, hop-bound, revisit, and blocked-host decisions |
+| PlayerNavigationPolicyTest.kt | MediaFlow | Added JVM policy regression tests | c608c15, 10a10eb | Positive/negative and boundary cases authored; CI execution pending at checkpoint |
 | .github/workflows/android.yml | MediaFlow | CI branch configuration | 0a70c5dc1788fd48fccecc0458091412c897e3de | CI runs for isolated branch |
 | Original Web Hook APK analysis | Separate reference repository | Decompiled/static analysis | APK SHA-256 89833af12d8b06329803cd6cefa7a2354c387869d3eee1019025b66993e0f864 | Evidence only; not source-code clone |
 
