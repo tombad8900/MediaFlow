@@ -67,7 +67,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
 
     fun probeOneTitle(sourceId: Long, automatic: Boolean) {
         if (probing) return
-        scope.launch {
+        appScope.launch {
             probing = true
             try {
                 val savedTitle = repository.findFirstTitleForSource(sourceId)
@@ -200,7 +200,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
                     source = source,
                     isScanning = scanningSourceId == source.id || source.lastScanStatus == "running",
                     onEnabledChange = { enabled ->
-                        scope.launch { repository.setSourceEnabled(source.id, enabled) }
+                        appScope.launch { repository.setSourceEnabled(source.id, enabled) }
                     },
                     onEdit = { editingSource = source },
                     onDelete = { deletingSource = source },
@@ -213,7 +213,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
                         if (scanningSourceId == null && !batchState.running) {
                             scanningSourceId = source.id
                             scanMessage = "جارٍ فحص ${source.name}..."
-                            scope.launch {
+                            appScope.launch {
                                 try {
                                     val result = repository.scanSource(source.id)
                                     val exportedFiles = repository.exportTitleFiles(
@@ -262,7 +262,7 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        scope.launch {
+                        appScope.launch {
                             repository.deleteSource(source.id)
                             deletingSource = null
                         }
