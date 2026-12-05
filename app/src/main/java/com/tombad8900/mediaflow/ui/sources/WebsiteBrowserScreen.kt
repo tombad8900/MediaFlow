@@ -112,7 +112,7 @@ fun WebsiteBrowserScreen(
                             runCatching {
                                 viewContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }.onFailure {
-                                onDiagnostic("تعذر فتح رابط التنزيل", "host=$host; reason=\${it.javaClass.simpleName}")
+                                onDiagnostic("تعذر فتح رابط التنزيل", "host=$host; reason=${it.javaClass.simpleName}")
                             }
                         }
                     ).also {
