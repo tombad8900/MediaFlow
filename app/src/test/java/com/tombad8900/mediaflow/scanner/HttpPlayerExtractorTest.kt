@@ -75,3 +75,25 @@ class HttpPlayerExtractorTest {
         assertTrue(!sameSite("other.net", "example.com"))
     }
 }
+
+class HttpPlayerExtractorWatchVariantTest {
+
+    private val extractor = HttpPlayerExtractor()
+    private val base = "https://wsflix.example/movie/some-title_732f77C/"
+
+    @Test
+    fun `same path anchor with added query is a watch variant`() {
+        val html = """<a href="/movie/some-title_732f77C/?vod=1080p">1080p</a>"""
+        val result = extractor.parseCandidates(html, base)
+        assertTrue(result.any { it.kind == "player_page" && it.url == "https://wsflix.example/movie/some-title_732f77C/?vod=1080p" })
+    }
+
+    @Test
+    fun `direct mp4 inside inline player script is media`() {
+        val html = """
+            <script>var player=videojs("my-video");player.src({src:"https://streamix.example/abc/def.mp4?some-title",type:"video/mp4"});</script>
+        """.trimIndent()
+        val result = extractor.parseCandidates(html, "https://wsflix.example/movie/some-title_732f77C/?vod=1080p")
+        assertTrue(result.any { it.kind == "media" && it.url.startsWith("https://streamix.example/abc/def.mp4") })
+    }
+}

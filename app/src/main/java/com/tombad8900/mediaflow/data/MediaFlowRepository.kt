@@ -123,9 +123,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             )
         }
         logDiagnostic(
-            "SUCCESS",
+            if (candidates.isEmpty()) "WARNING" else "SUCCESS",
             "PLAYER",
-            "اكتمل فحص مشغلات عمل واحد",
+            if (candidates.isEmpty()) "فحص مشغلات عمل واحد: بلا نتائج" else "اكتمل فحص مشغلات عمل واحد",
             "titleId=${title.id}; candidates=${candidates.size}; savedPlayers=${titlePlayers.size}; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
         )
         return exported.displayPath
@@ -168,7 +168,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             "PLAYER_EXTRACT",
             "سطر قبول استخراج عمل",
             "titleId=${title.id}; candidates=${result.candidates.size}; savedPlayers=$savedPlayers; " +
-                "durationSec=${"%.1f".format(durationSec)}; method=${result.method}; " +
+                "durationSec=${"%.1f".format(java.util.Locale.US, durationSec)}; method=${result.method}; " +
                 "file=${filePath ?: "none"}; ${result.detail}"
         )
         return TitleExtractionSummary(
@@ -313,21 +313,28 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             }
 
             logDiagnostic("SUCCESS", "DATABASE", "اكتمل حفظ نتائج الفحص", "sourceId=$sourceId; savedTitles=${result.discovered.size}")
-            val status = if (result.pagesSkipped > 0) "partial" else "success"
+            val refusedAll = result.pagesForbidden > 0 && result.discovered.isEmpty()
+            val refusalNote = "الموقع رفض ${result.pagesForbidden} صفحة برمز HTTP 403 (حماية ضد الطلبات الآلية)؛ لم يُكتشف أي عمل."
+            val status = when {
+                refusedAll -> "failed"
+                result.pagesSkipped > 0 -> "partial"
+                else -> "success"
+            }
+            if (result.pagesForbidden > 0) {
+                logDiagnostic(
+                    "WARNING", "SCAN", "الموقع رفض طلبات برمز 403",
+                    "sourceId=$sourceId; forbidden=${result.pagesForbidden}; pages=${result.pagesVisited}"
+                )
+            }
             val finishedAt = System.currentTimeMillis()
-            scanHistory.finish(
-                historyId,
-                finishedAt,
-                status,
-                result.discovered.size,
-                if (result.pagesSkipped > 0) "تعذر فحص بعض الصفحات أو تم تجاوزها." else null
-            )
-            sourceDao.updateScanState(
-                sourceId,
-                finishedAt,
-                status,
-                if (result.pagesSkipped > 0) "تعذر فحص بعض الصفحات أو تم تجاوزها." else null
-            )
+            val errorNote = when {
+                refusedAll -> refusalNote
+                result.pagesSkipped > 0 -> "تعذر فحص بعض الصفحات أو تم تجاوزها." +
+                    if (result.pagesForbidden > 0) " رفض الموقع ${result.pagesForbidden} صفحة برمز 403." else ""
+                else -> null
+            }
+            scanHistory.finish(historyId, finishedAt, status, result.discovered.size, errorNote)
+            sourceDao.updateScanState(sourceId, finishedAt, status, errorNote)
             logDiagnostic(if (status == "success") "SUCCESS" else "WARNING", "SCAN", "اكتملت عملية الفحص", "status=$status; pages=${result.pagesVisited}; linksFound=${result.linksFound}; linksQueued=${result.linksQueued}; skipped=${result.pagesSkipped}; discovered=${result.discovered.size}")
             return result
         } catch (error: Exception) {

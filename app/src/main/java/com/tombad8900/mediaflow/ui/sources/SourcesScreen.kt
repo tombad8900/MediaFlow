@@ -306,7 +306,7 @@ private fun BatchCard(
             when {
                 state.running -> {
                     Text(
-                        "التقدم: ${state.processed} من ${state.total} • نجح ${state.succeeded} • فشل ${state.failed}" +
+                        "التقدم: ${state.processed} من ${state.total} • بمشغلات ${state.succeeded} • بلا مشغلات ${state.noPlayers} • فشل ${state.failed}" +
                             if (state.paused) " (متوقف مؤقتًا)" else "",
                         color = Teal,
                         style = MaterialTheme.typography.bodyMedium
@@ -326,7 +326,7 @@ private fun BatchCard(
                 else -> {
                     if (state.finished || state.cancelled || state.processed > 0) {
                         Text(
-                            "آخر دفعة: عولج ${state.processed} من ${state.total} • نجح ${state.succeeded} • فشل ${state.failed}" +
+                            "آخر دفعة: عولج ${state.processed} من ${state.total} • بمشغلات ${state.succeeded} • بلا مشغلات ${state.noPlayers} • فشل ${state.failed}" +
                                 if (state.cancelled) " (أُلغيت)" else "",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall

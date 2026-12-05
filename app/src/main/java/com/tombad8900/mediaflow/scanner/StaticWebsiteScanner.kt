@@ -18,15 +18,10 @@ class StaticWebsiteScanner(
     private val metadataExtractor: MediaMetadataExtractor = DefaultHtmlMetadataExtractor(),
     private val maxPages: Int = 35,
     private val maxDepth: Int = 2,
-    private val maxDocumentBytes: Long = 1_500_000L
+    private val maxDocumentBytes: Long = 1_500_000L,
+    private val politenessDelayMs: Long = 600L
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(18, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val client = SharedHttp.client(callTimeoutSeconds = 18)
 
     fun scan(startUrl: String): WebsiteScanResult {
         val start = normalizeUrl(startUrl) ?: throw IOException("رابط الموقع غير صالح.")
@@ -36,6 +31,7 @@ class StaticWebsiteScanner(
         val visited = mutableSetOf<String>()
         val discovered = linkedMapOf<String, DiscoveredMedia>()
         var skipped = 0
+        var forbidden = 0
         var linksFound = 0
         var linksQueued = 0
         val pageDiagnostics = mutableListOf<String>()
@@ -46,17 +42,17 @@ class StaticWebsiteScanner(
         while (queue.isNotEmpty() && visited.size < maxPages) {
             val (url, depth) = queue.removeFirst()
             if (!visited.add(url.toString())) continue
+            if (visited.size > 1) Thread.sleep(politenessDelayMs)
 
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "MediaFlow/0.1 (Android; compatible media catalogue scanner)")
-                .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
-                .build()
+            // Browser-like headers and the shared session cookies; several test
+            // sources reject stateless bot-looking requests with HTTP 403.
+            val request = SharedHttp.browserRequest(url, referer = "$start")
 
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         skipped++
+                        if (response.code == 403) forbidden++
                         pageDiagnostics.add("HTTP ${response.code} ${response.message.ifBlank { "بدون وصف" }} عند ${url.encodedPath}")
                         return@use
                     }
@@ -137,6 +133,9 @@ class StaticWebsiteScanner(
             }
         }
 
+        if (forbidden > 0) {
+            pageDiagnostics.add("الموقع رفض $forbidden صفحة برمز HTTP 403؛ غالبًا حماية ضد الطلبات الآلية.")
+        }
         if (queue.isNotEmpty()) {
             pageDiagnostics.add("توقف الفحص عند حد الصفحات؛ صفحات متبقية في قائمة الانتظار=${queue.size}")
         }
@@ -147,6 +146,7 @@ class StaticWebsiteScanner(
             discovered = discovered.values.toList(),
             pagesVisited = visited.size,
             pagesSkipped = skipped + queue.size,
+            pagesForbidden = forbidden,
             linksFound = linksFound,
             linksQueued = linksQueued,
             pageDiagnostics = pageDiagnostics.take(100)

@@ -24,6 +24,7 @@ object PlayerBatchController {
         val total: Int = 0,
         val processed: Int = 0,
         val succeeded: Int = 0,
+        val noPlayers: Int = 0,
         val failed: Int = 0,
         val currentTitle: String? = null,
         val lastFile: String? = null,
@@ -53,6 +54,7 @@ object PlayerBatchController {
             )
             var processed = 0
             var succeeded = 0
+            var noPlayers = 0
             var failed = 0
             for (title in titles) {
                 while (pauseRequested && !cancelRequested) delay(500)
@@ -67,7 +69,7 @@ object PlayerBatchController {
                         )
                     } else {
                         val summary = repository.extractPlayersForTitle(appContext, engine, title, sourceId)
-                        succeeded++
+                        if (summary.candidates > 0) succeeded++ else noPlayers++
                         _state.value = _state.value.copy(lastFile = summary.filePath)
                     }
                 } catch (error: Exception) {
@@ -80,7 +82,7 @@ object PlayerBatchController {
                 }
                 processed++
                 _state.value = _state.value.copy(
-                    processed = processed, succeeded = succeeded, failed = failed
+                    processed = processed, succeeded = succeeded, noPlayers = noPlayers, failed = failed
                 )
                 if (!cancelRequested) delay(RATE_LIMIT_MS)
             }
@@ -92,7 +94,7 @@ object PlayerBatchController {
             repository.logDiagnostic(
                 if (cancelled) "WARNING" else "SUCCESS", "PLAYER_BATCH",
                 if (cancelled) "أُلغي استخراج الدفعة" else "اكتمل استخراج الدفعة",
-                "processed=$processed; succeeded=$succeeded; failed=$failed; total=${titles.size}"
+                "processed=$processed; withPlayers=$succeeded; noPlayers=$noPlayers; failed=$failed; total=${titles.size}"
             )
         }
     }

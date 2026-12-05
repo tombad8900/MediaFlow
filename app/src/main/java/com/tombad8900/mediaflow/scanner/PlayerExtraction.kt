@@ -1,12 +1,10 @@
 package com.tombad8900.mediaflow.scanner
 
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONTokener
 import org.jsoup.Jsoup
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 /** Result of one headless player-extraction attempt for a single title page. */
 data class PlayerExtractionResult(
@@ -77,7 +75,8 @@ internal const val EXTRACT_SCRIPT = """
   document.querySelectorAll('a[href]').forEach((anchor) => {
     try {
       const url = new URL(anchor.href, location.href);
-      if (/(player|embed|watch|play|stream)/i.test(url.pathname)) add(url.href, 'player_page');
+      if (/(player|embed|watch|play|stream|vod)/i.test(url.pathname)) { add(url.href, 'player_page'); return; }
+      if (url.search && url.pathname === location.pathname && url.search !== location.search) add(url.href, 'player_page');
     } catch (_) {}
   });
   performance.getEntriesByType('resource').forEach((entry) => {
@@ -96,38 +95,43 @@ class HttpPlayerExtractor(
     private val maxDocumentBytes: Long = 1_500_000L,
     private val maxCandidates: Int = 20
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val client = SharedHttp.client()
 
     fun extract(pageUrl: String): PlayerExtractionResult {
+        // Warm the session on the site root first: several sources only serve
+        // full markup (watch sections, player scripts) after a session cookie
+        // from the home page exists.
+        runCatching {
+            val root = java.net.URI(pageUrl)
+            fetch("${root.scheme}://${root.rawAuthority}/")
+        }
         val firstPage = fetch(pageUrl)
             ?: return PlayerExtractionResult(emptyList(), "http-error", "fetch failed for title page")
-        val first = parseCandidates(firstPage.html, firstPage.finalUrl)
-        if (first.any { it.kind == "media" }) {
-            return PlayerExtractionResult(first.take(maxCandidates), "http", "page=${firstPage.finalUrl}; candidates=${first.size}")
+        val collected = linkedMapOf<String, PlayerCandidate>()
+        parseCandidates(firstPage.html, firstPage.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
+        if (collected.values.any { it.kind == "media" }) {
+            return PlayerExtractionResult(collected.values.take(maxCandidates), "http", "page=${firstPage.finalUrl}; candidates=${collected.size}")
         }
-        val playerPage = first.firstOrNull { it.kind == "player_page" && it.url != pageUrl }
-        if (playerPage != null) {
-            val secondPage = fetch(playerPage.url)
-            if (secondPage != null) {
-                val second = parseCandidates(secondPage.html, secondPage.finalUrl)
-                val combined = (first + second).distinctBy { "${it.kind}|${it.url}" }
+        // Try up to three player-page/watch-variant hops until playable media appears.
+        val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
+        var referer = firstPage.finalUrl
+        val tried = mutableListOf<String>()
+        for (hop in hops) {
+            val page = fetch(hop.url, referer = referer) ?: continue
+            tried.add(page.finalUrl)
+            referer = page.finalUrl
+            parseCandidates(page.html, page.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
+            if (collected.values.any { it.kind == "media" }) {
                 return PlayerExtractionResult(
-                    combined.take(maxCandidates),
-                    if (combined.any { it.kind == "media" }) "http" else "http-partial",
-                    "hop=${secondPage.finalUrl}; candidates=${combined.size}"
+                    collected.values.take(maxCandidates), "http",
+                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}"
                 )
             }
         }
         return PlayerExtractionResult(
-            first.take(maxCandidates),
-            if (first.isEmpty()) "http-empty" else "http-partial",
-            "no media in title page; candidates=${first.size}"
+            collected.values.take(maxCandidates),
+            if (collected.isEmpty()) "http-empty" else "http-partial",
+            "no media after ${tried.size} hops; candidates=${collected.size}"
         )
     }
 
@@ -148,11 +152,21 @@ class HttpPlayerExtractor(
             val value = element.attr("src").ifBlank { element.attr("data-src").ifBlank { element.attr("data") } }
             add(value, if (tag == "video" || tag == "source") "media" else "player_page")
         }
+        val baseUri = runCatching { java.net.URI(baseUrl) }.getOrNull()
         document.select("a[href]").forEach { anchor ->
             val href = anchor.absUrl("href")
             if (href.isBlank()) return@forEach
-            val path = runCatching { java.net.URI(href).path.orEmpty() }.getOrDefault("")
-            if (Regex("(player|embed|watch|play|stream)", RegexOption.IGNORE_CASE).containsMatchIn(path)) {
+            val uri = runCatching { java.net.URI(href) }.getOrNull() ?: return@forEach
+            val path = uri.path.orEmpty()
+            if (Regex("(player|embed|watch|play|stream|vod)", RegexOption.IGNORE_CASE).containsMatchIn(path)) {
+                add(href, "player_page")
+                return@forEach
+            }
+            // Watch variant: same page path with an added or changed query
+            // (e.g. ?vod=1080p) - many sites expose the player only there.
+            if (baseUri != null && !uri.rawQuery.isNullOrBlank() &&
+                path == baseUri.path.orEmpty() && uri.rawQuery != baseUri.rawQuery
+            ) {
                 add(href, "player_page")
             }
         }
@@ -164,12 +178,9 @@ class HttpPlayerExtractor(
 
     private data class FetchedPage(val html: String, val finalUrl: String)
 
-    private fun fetch(url: String): FetchedPage? {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
-            .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
-            .build()
+    private fun fetch(url: String, referer: String? = null): FetchedPage? {
+        val httpUrl = runCatching { url.toHttpUrl() }.getOrNull() ?: return null
+        val request = SharedHttp.browserRequest(httpUrl, referer)
         return runCatching {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
