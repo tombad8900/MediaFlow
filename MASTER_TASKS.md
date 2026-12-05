@@ -228,3 +228,12 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - أكد المستخدم أن المطلوب ليس مجرد تكييف ملفات متفرقة، بل حفظ جميع وظائف Web Hook وتحقيق تكافؤ وظيفي داخل MediaFlow.
 - اتُّفق على استخدام سجلات مستودع ثابتة لمنع فقدان نقطة التوقف أو الخلط بين المنسوخ والمعاد تنفيذه والمربوط والمختبر.
 - أُنشئت ملفات المتابعة التفصيلية المشار إليها في المستندات المرافقة؛ راجع Git history لتأكيد commits الإنشاء.
+
+## 2026-12-05 — External player navigation policy tests (in progress)
+- Scope: one task only — validate the observed external player-hop allowlist and navigation guard.
+- Implemented: extracted the WebView navigation decisions into pure JVM-testable `PlayerNavigationPolicy`; wired the hidden WebView to the shared policy; corrected the stale same-site-only comment to describe exact observed external player URLs.
+- Coverage added: observed external player URL allowed; unobserved external main-frame URL blocked; same-site/subdomain and www canonicalization preserved; deceptive host suffix rejected; non-HTTP(S), revisits, hop-limit overflow, and blocked advertising hosts rejected; non-matching lookalike ad host remains eligible.
+- Commits: `1b39ca6` (policy), `c608c15` (tests), `29749c5` (WebView integration), `5b02e95` (shared blocked-host method), `5b117d5` (www behavior preservation), `10a10eb` (www regression test).
+- CI: Android CI run `47556057265` was observed in progress; Unit Tests and APK build results are not yet verified.
+- Important limitation: JVM tests validate the policy decisions, not an actual Android WebView redirect lifecycle or a live third-party player. Device/runtime verification remains outstanding.
+- Status: جاري; do not mark external player behavior complete until CI passes and the positive/negative runtime cases are exercised.
