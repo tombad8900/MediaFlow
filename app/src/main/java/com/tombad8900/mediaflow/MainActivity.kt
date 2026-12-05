@@ -1,5 +1,9 @@
 package com.tombad8900.mediaflow
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -86,16 +90,74 @@ private enum class MainDestination(val title: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val onlineState = mutableStateOf(false)
+    private lateinit var connectivityManager: ConnectivityManager
+    private var callbackRegistered = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            refreshNetworkState()
+        }
+
+        override fun onLost(network: Network) {
+            refreshNetworkState()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            val online = NetworkConnectivityPolicy.isOnline(
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            )
+            runOnUiThread { onlineState.value = online }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        refreshNetworkState()
         setContent {
-            MediaFlowApp()
+            MediaFlowApp(
+                isOnline = onlineState.value,
+                onRetryConnectivity = { refreshNetworkState() }
+            )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refreshNetworkState()
+        if (!callbackRegistered) {
+            callbackRegistered = runCatching {
+                connectivityManager.registerDefaultNetworkCallback(networkCallback)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    override fun onStop() {
+        if (callbackRegistered) {
+            runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+            callbackRegistered = false
+        }
+        super.onStop()
+    }
+
+    private fun refreshNetworkState() {
+        val network = connectivityManager.activeNetwork
+        val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
+        val online = capabilities?.let {
+            NetworkConnectivityPolicy.isOnline(
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            )
+        } ?: false
+        runOnUiThread { onlineState.value = online }
     }
 }
 
 @Composable
-private fun MediaFlowApp() {
+private fun MediaFlowApp(isOnline: Boolean, onRetryConnectivity: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { MediaFlowRepository(MediaFlowDatabase.getInstance(context)) }
 
@@ -107,9 +169,23 @@ private fun MediaFlowApp() {
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 repository.logDiagnostic("INFO", "APP", "بدأ تشغيل MediaFlow", "version=${BuildConfig.VERSION_NAME}; versionCode=${BuildConfig.VERSION_CODE}")
             }
+            androidx.compose.runtime.LaunchedEffect(isOnline) {
+                repository.logDiagnostic(
+                    if (isOnline) "INFO" else "WARNING",
+                    "CONNECTIVITY",
+                    if (isOnline) "اتصال الإنترنت متاح" else "اتصال الإنترنت غير متاح",
+                    "internetValidated=$isOnline"
+                )
+            }
             val selectedDestination = MainDestination.valueOf(destination)
 
-            Scaffold(
+            if (!isOnline) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    MediaFlowHeader()
+                    OfflineScreen(onRetry = onRetryConnectivity)
+                }
+            } else {
+                Scaffold(
                 containerColor = MediaFlowBackground,
                 bottomBar = {
                     NavigationBar(containerColor = Color.White) {
@@ -148,7 +224,27 @@ private fun MediaFlowApp() {
                     }
                 }
             }
+            }
         }
+    }
+}
+
+@Composable
+private fun OfflineScreen(onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("لا يوجد اتصال بالإنترنت", style = MaterialTheme.typography.headlineSmall, color = MediaFlowNavy)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "يتطلب هذا القسم اتصالًا صالحًا بالإنترنت. أعد المحاولة بعد استعادة الاتصال.",
+            color = MediaFlowMuted,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onRetry) { Text("إعادة المحاولة") }
     }
 }
 
