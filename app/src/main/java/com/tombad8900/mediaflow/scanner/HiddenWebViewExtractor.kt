@@ -33,6 +33,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
         pageUrl: String,
         timeoutMs: Long = 45_000L,
         settleMs: Long = 5_000L,
+        afterActivateMs: Long = 3_500L,
         maxHops: Int = 3
     ): PlayerExtractionResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { continuation ->
@@ -41,6 +42,9 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             var blockedRequests = 0
             var blockedNavigations = 0
             var probePending = false
+            var activatedOnThisPage = false
+            var activations = 0
+            var lastActivation = "none"
             var hops = 0
             var completed = false
             val handler = Handler(Looper.getMainLooper())
@@ -59,7 +63,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             candidates = collected.values.toList().take(20),
                             method = method,
                             detail = "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
-                                "hops=$hops; $note"
+                                "hops=$hops; activations=$activations; lastActivation=$lastActivation; $note"
                         )
                     )
                 }
@@ -82,6 +86,18 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         return@evaluateJavascript
                     }
 
+                    if (!activatedOnThisPage) {
+                        // Some sites create the player iframe only after their own play control runs.
+                        activatedOnThisPage = true
+                        webView.evaluateJavascript(ACTIVATE_PLAY_SCRIPT) { result ->
+                            if (completed) return@evaluateJavascript
+                            activations++
+                            lastActivation = result?.trim('"')?.take(120) ?: "error"
+                            handler.postDelayed({ runExtraction(currentUrl) }, afterActivateMs)
+                        }
+                        return@evaluateJavascript
+                    }
+
                     val hop = found.firstOrNull {
                         it.kind == "player_page" &&
                             PlayerNavigationPolicy.isAllowedHop(it.url, visitedPlayerPages, hops, maxHops)
@@ -91,6 +107,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         // Follow only observed, unvisited HTTP(S) player references.
                         // External hosts are permitted only for exact observed player URLs.
                         visitedPlayerPages.add(hop.url)
+                        activatedOnThisPage = false
                         hops++
                         webView.loadUrl(hop.url)
                         return@evaluateJavascript
@@ -200,5 +217,40 @@ class HiddenWebViewExtractor(private val appContext: Context) {
         }
     }
 
+
+
+    internal companion object {
+        /**
+         * Activates only the first visible, non-ad play/watch control.
+         * This is intentionally a page-owned control, never a video element.
+         */
+        const val ACTIVATE_PLAY_SCRIPT = """
+(function() {
+  try {
+    const nodes = document.querySelectorAll('[id*="play" i], [class*="play" i], [class*="watch" i], button, [role="button"]');
+    for (const el of nodes) {
+      const label = String(el.id || '') + ' ' + String(el.className || '');
+      if (/advert|banner|(^|[-_ ])(ad|ads|adx)([-_ ]|$)/i.test(label)) continue;
+      let node = el;
+      let insideAd = false;
+      while (node) {
+        const chain = String(node.id || '') + ' ' + String(node.className || '');
+        if (/ad-container|advert/i.test(chain)) { insideAd = true; break; }
+        node = node.parentElement;
+      }
+      if (insideAd) continue;
+      if (el.tagName.toLowerCase() === 'video') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 24 || rect.height < 24) continue;
+      el.click();
+      return ('clicked ' + el.tagName.toLowerCase() + ' ' + label).slice(0, 100);
+    }
+    return 'none';
+  } catch (e) {
+    return 'error';
+  }
+})()
+"""
+    }
 
 }
