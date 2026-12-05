@@ -72,6 +72,13 @@
 - The trust-all network controller exists in the APK, but no call to `startRequestNetwork` was found in the inspected MainActivity/HomeActivity paths. Treat its runtime use as unconfirmed; the unsafe implementation is nevertheless present.
 - The original app's manifest enables cleartext traffic and targets API 28. MediaFlow must not inherit these legacy defaults without a specific, tested requirement.
 
+## 4.1 Additional original-app behavior
+
+- The launcher checks network connectivity and routes to a dedicated `NoWifiActivity` when offline. Preserve a clear offline/error state in MediaFlow, but do not make the whole app unusable when offline if the local library can still be browsed.
+- `SketchApplication` installs an uncaught-exception handler that opens a selectable crash-details dialog through `DebugActivity`.
+- `SketchLogger` executes `logcat -c` at startup, then reads and broadcasts device logcat lines. This can clear system logs and expose unrelated device diagnostics; do not reproduce this implementation. MediaFlow's existing bounded, local, privacy-redacting diagnostic logger is the safer replacement.
+- `FileUtil` and `SketchwareUtil` contain generated/general-purpose helper methods; no call to `FileUtil` was found in the inspected app-owned classes. Do not treat unused helper code as a required user-facing feature.
+
 ## 5. Initial mapping to MediaFlow
 
 MediaFlow already has separate modules for HTTP extraction, hidden WebView extraction, media verification, browser playback, Brave filtering, Room persistence and title-file export. These should remain modular.
