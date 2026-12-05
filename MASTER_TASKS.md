@@ -187,3 +187,44 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - 2026-12-05: User clarified a strict preservation requirement: do not label existing Web Hook behavior a defect merely because it is unconventional or conflicts with general security preferences. Existing behavior must be understood by purpose and tested in its real context. Do not remove, disable, replace or narrow any behavior without explicit user approval. Strengthening means adding reliability, diagnostics, controls, compatibility and optional safer paths while preserving the original behavior and its use cases.
 
 - 2026-12-05: First runtime implementation change: updated `HiddenWebViewExtractor` to follow an exact external player-page URL only when it was observed in the page's extracted player references. The extractor still limits hops, rejects non-HTTP(S), rejects blocked hosts, and blocks arbitrary unobserved cross-host top-level navigation. This addresses the known gap where hidden WebView extraction would not follow observed third-party player providers. Updated class documentation and enabled Android CI on the isolated branch. CI run `47552585696` was queued at the time of logging; build/tests are not yet verified.
+
+
+## Web Hook → MediaFlow continuity checkpoint (2026-12-05)
+
+### الهدف الثابت
+تحقيق تكافؤ وظيفي موثق مع تطبيق Web Hook الأصلي داخل MediaFlow، مع إعادة تصميم هوية وواجهة MediaFlow. لا يُفترض أن إعادة كتابة بعض الوظائف تعادل نقل التطبيق بالكامل. يجب الحفاظ على جميع القدرات والسلوكيات المرصودة؛ لا حذف أو تعطيل أو تضييق أو تغيير سلوكي دون فهم الغرض وموافقة المستخدم الصريحة.
+
+### الحالة المؤكدة عند إنشاء هذا السجل
+- مستودع مرجع Web Hook: https://github.com/tombad8900/WebHook-Android-Analysis
+- مستودع التطوير: https://github.com/tombad8900/MediaFlow
+- فرع التطوير المعزول: chatgpt/webhook-mediaflow-foundation
+- آخر تغيير وظيفي موثق: توسيع HiddenWebViewExtractor.kt لقبول صفحات مشغلات HTTP/HTTPS الخارجية التي تم رصدها واعتماد رابطها مسبقًا، مع استمرار منع التنقلات الرئيسية غير المرصودة وحدود القفزات.
+- commits المعروفة: b352fe7e08b031d99483bcf9ace387ee2418339e (التغيير)، 8898e7600de8daa0d0254dc3f8a42e39fcad3e67 (KDoc)، 0a70c5dc1788fd48fccecc0458091412c897e3de (CI workflow)، db3f5ba0b8e949fb5bf596dc2989381a2e9c644b (تسجيل المهمة؛ يلزم فحص HEAD الحالي عند الاستئناف).
+- تحقق CI: workflow run 47552585696 اكتمل بنجاح؛ Unit Tests وAssemble debug APK ورفع artifact كلها نجحت.
+- Artifact: mediaflow-debug-apk, ID 15947020010, SHA-256 0171f6203bf91f26b1ef131ab4bae3666a235d61a78619fcf4f27d26261f2c52.
+- غير مثبت بعد: التكافؤ الوظيفي مع Web Hook، تشغيل فعلي على الجهاز لهذا التغيير، نجاح حالة cross-host player hop، أو اكتمال نقل أي وظيفة أخرى من Web Hook.
+
+### المهمة النشطة
+**التحقق من سلوك external player hops**
+- الحالة: جاري.
+- المطلوب: إثبات أن صفحة مشغل خارجية تم اكتشافها صراحةً من الصفحة الأصلية يمكن تتبعها ضمن الحدود، وأن رابطًا خارجيًا غير مرصود لا يُسمح له بالتنقل الرئيسي.
+- المنجز: التغيير البرمجي ونجاح Unit Tests والبناء على CI.
+- المتبقي: اختبار إيجابي لرابط مشغل خارجي مرصود، واختبار سلبي لتنقل خارجي غير مرصود، ثم تسجيل النتائج والأدلة. لا تدّعِ التكافؤ قبلها.
+- الفشل: لا يوجد فشل معروف في CI لهذا التغيير؛ الاختبارات الحالية لا تثبت وحدها السلوك على جهاز أو موقع حي.
+- الدرس: نجاح البناء ليس اختبارًا وظيفيًا. لا تُعِد الاختبارات التي نجحت دون سبب.
+
+### دورة العمل الإلزامية
+1. اقرأ هذا الملف وملفات WEBHOOK_FEATURE_PARITY.md وINTEGRATION_MAP.md وPRESERVATION_RULES.md وCHANGELOG.md قبل أي تعديل.
+2. تحقق من HEAD والفرع وحالة العمل وCI الحالية؛ لا تفترض أن SHA قديم ما زال HEAD.
+3. اختر وظيفة واحدة فقط من مصفوفة التكافؤ.
+4. افحص التنفيذ الأصلي والأدلة أولًا، ثم طابقه مع MediaFlow.
+5. صنّف التنفيذ بصدق: غير مفحوص، محلل، مستخرج، مستنسخ، معاد تنفيذه، مدمج، مختبر، أو متكافئ.
+6. نفّذ أصغر تغيير يحافظ على السلوك، واختبر الوظيفة المستهدفة فقط مع اختبارات عدم الانحدار ذات الصلة.
+7. حدّث المصفوفة وخريطة التكامل وسجل التغييرات وسجل المهام في نفس دورة العمل.
+8. لا تعتبر وظيفة مكتملة لمجرد وجود كود أو نجاح APK. لا تعلن اكتمال المشروع قبل تغطية جميع الوظائف التي تم حصرها واختبارها.
+9. لا تدمج إلى main ولا تعدّل مستودع Web Hook المرجعي ضمن عمل MediaFlow.
+
+### سجل الحدث — 2026-12-05
+- أكد المستخدم أن المطلوب ليس مجرد تكييف ملفات متفرقة، بل حفظ جميع وظائف Web Hook وتحقيق تكافؤ وظيفي داخل MediaFlow.
+- اتُّفق على استخدام سجلات مستودع ثابتة لمنع فقدان نقطة التوقف أو الخلط بين المنسوخ والمعاد تنفيذه والمربوط والمختبر.
+- أُنشئت ملفات المتابعة التفصيلية المشار إليها في المستندات المرافقة؛ راجع Git history لتأكيد commits الإنشاء.
