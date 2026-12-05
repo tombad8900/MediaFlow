@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -227,12 +229,10 @@ fun WebsiteBrowserScreen(
                                                             else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
-                                                if (!item.isProtected) {
-                                                    Button(
-                                                        onClick = { selectedCapturedMedia = item },
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    ) { Text("شغّل") }
-                                                }
+                                                Button(
+                                                    onClick = { selectedCapturedMedia = item },
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ) { Text("شغّل") }
                                             }
                                             TextButton(
                                                 onClick = {
@@ -358,6 +358,7 @@ private fun CapturedMediaPlaybackDialog(
             media.cookies.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
         }
     }
+    var playbackError by remember(media.url) { mutableStateOf<String?>(null) }
     val player = remember(media.url, requestHeaders) {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(requestHeaders)
@@ -368,7 +369,16 @@ private fun CapturedMediaPlaybackDialog(
     }
 
     androidx.compose.runtime.DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = "تعذر تشغيل الوسيط."
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
     androidx.compose.runtime.LaunchedEffect(player, media.url) {
         player.setMediaItem(MediaItem.fromUri(media.url))
@@ -402,6 +412,10 @@ private fun CapturedMediaPlaybackDialog(
                     },
                     update = { it.player = player }
                 )
+                playbackError?.let { message ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "${media.host} • ${media.type}",
