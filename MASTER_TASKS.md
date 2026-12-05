@@ -1,11 +1,13 @@
 # MediaFlow — Master Tasks
 
 ## Current project status
-- Status: جاري
-- Current focus: Integrate Brave's official default filter subscriptions into the existing player WebView; verify scan lifecycle on device after the successful versionCode 6 build.
-- Repository: https://github.com/tombad8900/MediaFlow
-- Active branch: main
+- Status: تم دفع commit إعادة التأهيل الأول إلى `today/mediaflow-core-rebuild`، لكن CI كشف أخطاء تجميع؛ يجري الآن استرجاع الملفات الكاملة من `main` وإعادة دمج الوظائف دون مساس بالفرع الرئيسي.
+- Branch baseline: الفرع مطابق لـ `main` عند البداية (commit `69aeb6cc562588b603f5f0a71608604a4e2548da`)، ولا تغييرات على `main`.
+- Current milestone (2026-12-05): تنفيذ مسودة تصنيف مصادر الوسائط والتحقق الشبكي، ترحيل Room غير هدّام، واجهة تميّز player pages عن direct media وتعرض أخطاء التشغيل ومصدرًا بديلاً.
+- Verification: workflow `workflow_dispatch` للـcommit الأول فشل في `compileDebugKotlin` بسبب اقتطاع Repository وواجهات UI؛ لم تُشغّل اختبارات JVM أو بناء APK بنجاح. يلزم إعادة اختبار بعد الاستعادة. لم يُختبر استخراج حي أو تشغيل فعلي على Android.
+- Remaining: مراجعة تغييرات الدمج النهائية، تحديث schema v4 دون حذف/إسقاط بيانات والتحقق من migration من قاعدة v3، اختبارات JVM، بناء APK وCI، واختبار مسار اكتشاف عمل ومصدر مصرح وتشغيل Media3 على جهاز. لا PR أو merge.
 
+---
 ## Completed phase
 
 ### Phase 1 — Android foundation

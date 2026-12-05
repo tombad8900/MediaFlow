@@ -23,19 +23,30 @@ class PlayerExtractionEngine(
                     PlayerExtractionResult(emptyList(), "http-error", it.message?.take(200) ?: "HTTP failure")
                 }
         }
-        if (httpResult.candidates.any { it.kind == "media" }) return httpResult
+        if (httpResult.candidates.any { it.status == ExtractionStatus.DIRECT_MEDIA }) return httpResult
 
         val webViewResult = runCatching { webViewExtractor.extract(pageUrl) }
             .getOrElse {
                 PlayerExtractionResult(emptyList(), "webview-error", it.message?.take(200) ?: "WebView failure")
             }
-        if (webViewResult.candidates.any { it.kind == "media" } || httpResult.candidates.isEmpty()) {
+        val verifiedWebViewCandidates = withContext(Dispatchers.IO) {
+            httpExtractor.verifyCandidates(webViewResult.candidates, pageUrl)
+        }
+        val verifiedWebView = webViewResult.copy(candidates = verifiedWebViewCandidates)
+        if (verifiedWebViewCandidates.any { it.status == ExtractionStatus.DIRECT_MEDIA } || httpResult.candidates.isEmpty()) {
             // Keep the HTTP attempt visible in the acceptance log line.
-            return webViewResult.copy(
-                detail = "http=${httpResult.method}:${httpResult.candidates.size}c; " + webViewResult.detail
+            val mergedCandidates = (httpResult.candidates + verifiedWebViewCandidates)
+                .distinctBy { "${it.kind}|${it.url}" }
+                .take(20)
+            return verifiedWebView.copy(
+                candidates = mergedCandidates,
+                detail = "http=${httpResult.method}:${httpResult.candidates.size}c; " + verifiedWebView.detail
             )
         }
-        // The WebView found nothing new; keep the HTTP references instead of dropping them.
-        return httpResult.copy(detail = httpResult.detail + "; webview=" + webViewResult.detail)
+        // Retain candidates from both attempts, keeping their explicit failure/classification states.
+        val merged = (httpResult.candidates + verifiedWebViewCandidates)
+            .distinctBy { "${it.kind}|${it.url}" }
+            .take(20)
+        return httpResult.copy(candidates = merged, detail = httpResult.detail + "; webview=" + webViewResult.detail)
     }
 }

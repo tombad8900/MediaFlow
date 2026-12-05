@@ -75,7 +75,7 @@ internal class MediaSourceVerifier(private val client: okhttp3.OkHttpClient = Sh
                 ?: return candidate.copy(status = ExtractionStatus.UNPLAYABLE, failureReason = "invalid_url") to
                     MediaAssessment(ExtractionStatus.UNPLAYABLE, reason = "invalid_url")
             val request = SharedHttp.browserRequest(httpUrl, referer)
-                .newBuilder().header("Range", "bytes=0-8191").build()
+                .newBuilder().header("Accept", "*/*").header("Range", "bytes=0-8191").build()
             client.newCall(request).execute().use { response ->
                 val prefix = response.body?.byteStream()?.use { input ->
                     val bytes = ByteArray(8192)
@@ -84,10 +84,17 @@ internal class MediaSourceVerifier(private val client: okhttp3.OkHttpClient = Sh
                 } ?: ByteArray(0)
                 val evidence = MediaProbeEvidence(response.code, response.header("Content-Type"), response.request.url.toString(), prefix)
                 val assessment = MediaSourceClassifier.assess(candidate.url, evidence)
+                val finalHost = response.request.url.host
+                val refererHost = runCatching { referer?.let { java.net.URI(it).host } }.getOrNull()
+                val finalAssessment = if (finalHost != httpUrl.host &&
+                    (refererHost == null || finalHost != refererHost) &&
+                    (refererHost == null || !finalHost.endsWith(".$refererHost"))) {
+                    MediaAssessment(ExtractionStatus.UNPLAYABLE, assessment.format, "cross_host_redirect")
+                } else assessment
                 candidate.copy(
-                    status = assessment.status,
-                    format = assessment.format,
-                    failureReason = assessment.reason,
+                    status = finalAssessment.status,
+                    format = finalAssessment.format,
+                    failureReason = finalAssessment.reason,
                     sizeBytes = candidate.sizeBytes ?: response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                 ) to assessment
             }

@@ -23,17 +23,16 @@ import kotlin.coroutines.resume
  * The WebView is created off-screen and is never attached to any window, layout
  * or dialog, so nothing is ever visible. Pop-ups (window.open), JavaScript
  * dialogs, top-level navigation away from the title site, and generic
- * ad/tracker requests are all blocked. No form is submitted and no ad element
- * is clicked; the only click ever simulated is the site's own primary play
- * control, because several sites build the player iframe only after it.
+ * ad/tracker requests are blocked. No forms are submitted and no page controls
+ * are clicked; sources requiring interaction remain player-page references.
  */
 class HiddenWebViewExtractor(private val appContext: Context) {
 
     suspend fun extract(
         pageUrl: String,
         timeoutMs: Long = 45_000L,
-        settleMs: Long = 4_000L,
-        afterActivateMs: Long = 3_500L
+        settleMs: Long = 5_000L,
+        maxHops: Int = 3
     ): PlayerExtractionResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { continuation ->
             val collected = linkedMapOf<String, PlayerCandidate>()
@@ -41,10 +40,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             var blockedNavigations = 0
             var titlePage = true
             var probePending = false
-            var activatedOnThisPage = false
-            var activations = 0
             var hops = 0
-            var lastActivation = "none"
             var completed = false
             val handler = Handler(Looper.getMainLooper())
             val rootHost = hostOf(pageUrl)
@@ -62,7 +58,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             candidates = collected.values.toList().take(20),
                             method = method,
                             detail = "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
-                                "hops=$hops; activations=$activations; $note"
+                                "hops=$hops; $note"
                         )
                     )
                 }
@@ -72,21 +68,18 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 if (completed) return
                 webView.evaluateJavascript(EXTRACT_SCRIPT) { raw ->
                     if (completed) return@evaluateJavascript
-                    val found = parseScriptCandidates(raw)
+                    val found = parseScriptCandidates(raw).map { candidate ->
+                        if (candidate.kind == "media") candidate.copy(status = ExtractionStatus.UNPLAYABLE, failureReason = "not_verified")
+                        else candidate.copy(status = ExtractionStatus.PLAYER_PAGE)
+                    }
                     found.forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
                     val mediaFound = collected.values.any { it.kind == "media" }
                     if (mediaFound) {
-                        complete("webview-hidden", "candidates=${collected.size}; lastActivation=$lastActivation")
+                        complete("webview-hidden", "candidates=${collected.size}; reason=media_requires_http_verification")
                         return@evaluateJavascript
                     }
-                    if (!activatedOnThisPage) {
-                        // The site may build the player only after its play control runs.
-                        activatedOnThisPage = true
-                        webView.evaluateJavascript(ACTIVATE_PLAY_SCRIPT) { result ->
-                            activations++
-                            lastActivation = result?.trim('"')?.take(120) ?: "error"
-                            handler.postDelayed({ runExtraction(currentUrl) }, afterActivateMs)
-                        }
+                    if (hops >= maxHops) {
+                        complete("webview-hidden", "candidates=${collected.size}; reason=hop_limit")
                         return@evaluateJavascript
                     }
                     val hop = found.firstOrNull {
@@ -94,15 +87,13 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             !isBlockedHost(hostOf(it.url))
                     }
                     if (titlePage && hop != null) {
-                        // Player pages are frequently on a different host (embed providers);
-                        // our own explicit hop is allowed there while ad hosts stay blocked.
+                        // Follow only the observed player reference; never follow arbitrary page redirects.
                         titlePage = false
-                        activatedOnThisPage = false
                         hops++
                         webView.loadUrl(hop.url)
                         return@evaluateJavascript
                     }
-                    complete("webview-hidden", "candidates=${collected.size}; lastActivation=$lastActivation")
+                    complete("webview-hidden", "candidates=${collected.size}")
                 }
             }
 
@@ -111,6 +102,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             webView.settings.mediaPlaybackRequiresUserGesture = true
             webView.settings.allowFileAccess = false
             webView.settings.allowContentAccess = false
+            webView.settings.javaScriptCanOpenWindowsAutomatically = false
+            webView.settings.setSupportMultipleWindows(false)
 
             webView.webChromeClient = object : WebChromeClient() {
                 override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
@@ -202,38 +195,5 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             "clarity.ms",
             "mc.yandex.ru"
         )
-
-        /**
-         * Clicks the first visible play/watch control that is not inside an ad
-         * container. Several sites only create the player iframe (or set its
-         * src) from their own play handler. Returns a short diagnostic string.
-         */
-        const val ACTIVATE_PLAY_SCRIPT = """
-(function() {
-  try {
-    const nodes = document.querySelectorAll('[id*="play" i], [class*="play" i], [class*="watch" i], button, [role="button"]');
-    for (const el of nodes) {
-      const label = String(el.id || '') + ' ' + String(el.className || '');
-      if (/advert|banner|(^|[-_ ])(ad|ads|adx)([-_ ]|$)/i.test(label)) continue;
-      let node = el;
-      let insideAd = false;
-      while (node) {
-        const chain = String(node.id || '') + ' ' + String(node.className || '');
-        if (/ad-container|advert/i.test(chain)) { insideAd = true; break; }
-        node = node.parentElement;
-      }
-      if (insideAd) continue;
-      if (el.tagName.toLowerCase() === 'video') continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 24 || rect.height < 24) continue;
-      el.click();
-      return ('clicked ' + el.tagName.toLowerCase() + ' ' + label).slice(0, 100);
-    }
-    return 'none';
-  } catch (e) {
-    return 'error';
-  }
-})()
-"""
     }
 }
