@@ -30,7 +30,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +45,7 @@ import com.tombad8900.mediaflow.data.PlayerBatchController
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
 import com.tombad8900.mediaflow.scanner.PlayerExtractionEngine
 import java.net.URI
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private val Navy = Color(0xFF142536)
@@ -53,10 +53,9 @@ private val Teal = Color(0xFF087F83)
 private val Muted = Color(0xFF687887)
 
 @Composable
-fun SourcesScreen(repository: MediaFlowRepository) {
+fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
     val sources by repository.observeSources().collectAsState(initial = emptyList())
     val batchState by PlayerBatchController.state.collectAsState()
-    val scope = rememberCoroutineScope()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
     var deletingSource by remember { mutableStateOf<WebsiteSourceEntity?>(null) }
@@ -199,7 +198,7 @@ fun SourcesScreen(repository: MediaFlowRepository) {
             sources.forEach { source ->
                 SourceCard(
                     source = source,
-                    isScanning = scanningSourceId == source.id,
+                    isScanning = scanningSourceId == source.id || source.lastScanStatus == "running",
                     onEnabledChange = { enabled ->
                         scope.launch { repository.setSourceEnabled(source.id, enabled) }
                     },
