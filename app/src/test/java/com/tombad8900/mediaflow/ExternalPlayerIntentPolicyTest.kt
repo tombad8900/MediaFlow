@@ -16,6 +16,14 @@ class ExternalPlayerIntentPolicyTest {
         }
     }
 
+    @Test fun relayFailureMessagesNeverExposeExceptionText() {
+        val error = IllegalArgumentException("https://media.example/master.m3u8?token=secret")
+        val message = ExternalPlayerIntentPolicy.shortRelayFailure(error)
+        assertEquals("رابط الوسائط غير صالح", message)
+        org.junit.Assert.assertFalse(message.contains("secret"))
+        org.junit.Assert.assertFalse(message.contains("https://"))
+    }
+
     @Test fun excludesPackagesRecognizedAsBrowsers() {
         assertEquals(
             setOf("org.videoplayer.app"),

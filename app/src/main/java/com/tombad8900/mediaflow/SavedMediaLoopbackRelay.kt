@@ -34,9 +34,10 @@ internal object SavedMediaLoopbackRelay {
     fun start(mediaUrl: String, headers: Map<String, String>): Uri {
         stop()
         val session = Session(mediaUrl, headers, 120_000L)
-        session.start()
         return try {
+            session.start()
             val local = Uri.parse(session.localUrl)
+            check(session.isRunning()) { "Loopback server did not start" }
             active = session
             local
         } catch (error: Exception) {
@@ -64,7 +65,6 @@ internal object SavedMediaLoopbackRelay {
         private val stopped = AtomicBoolean(false)
         private val resources = java.util.concurrent.ConcurrentHashMap<String, URI>()
         private val reverse = java.util.concurrent.ConcurrentHashMap<String, String>()
-        private val checkedHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         private val token = UUID.randomUUID().toString().replace("-", "")
         private val server = ServerSocket()
         private val workers = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS,
@@ -111,8 +111,6 @@ internal object SavedMediaLoopbackRelay {
 
         private fun register(uri: URI): String {
             RelayUrlPolicy.requireHttpUrl(uri.toString())
-            val host = uri.host.lowercase()
-            if (checkedHosts.add(host)) dns.lookup(host)
             val key = uri.normalize().toASCIIString()
             reverse[key]?.let { return it }
             check(resources.size < 8192) { "Playlist reference limit reached" }

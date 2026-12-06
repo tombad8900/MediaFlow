@@ -320,6 +320,7 @@ private fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var selectedCapture by remember { mutableStateOf<BrowserCaptureEntity?>(null) }
+    var refreshSelectedCaptureOnOpen by remember { mutableStateOf(false) }
     var expandedCaptureBranches by remember { mutableStateOf(emptySet<String>()) }
     val captureGroups = captures.filter { capture ->
         val parent = savedCapturePlaylistParent(capture)
@@ -400,7 +401,8 @@ private fun LibraryScreen(
                         SavedCaptureCard(
                             capture = master,
                             title = if (master.mediaType.equals("m3u8", true) && variants.isNotEmpty()) "قائمة HLS الرئيسية • ${master.host}" else "${master.host} • ${master.mediaType}",
-                            onPlay = { selectedCapture = master },
+                            onPlay = { refreshSelectedCaptureOnOpen = false; selectedCapture = master },
+                            onRefresh = { refreshSelectedCaptureOnOpen = true; selectedCapture = master },
                             onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(master))) },
                             onExternal = { openSavedCaptureExternally(context, master) },
                             onDelete = { scope.launch { repository.deleteBrowserCapture(master.id) } }
@@ -416,7 +418,8 @@ private fun LibraryScreen(
                                 SavedCaptureCard(
                                     capture = variant,
                                     title = "${savedCaptureQualityLabel(variant) ?: "فرع HLS"} • ${variant.host}",
-                                    onPlay = { selectedCapture = variant },
+                                    onPlay = { refreshSelectedCaptureOnOpen = false; selectedCapture = variant },
+                                    onRefresh = { refreshSelectedCaptureOnOpen = true; selectedCapture = variant },
                                     onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(variant))) },
                                     onExternal = { openSavedCaptureExternally(context, variant) },
                                     onDelete = { scope.launch { repository.deleteBrowserCapture(variant.id) } }
@@ -457,7 +460,12 @@ private fun LibraryScreen(
         }
     }
     selectedCapture?.let { capture ->
-        SavedCapturePlaybackDialog(capture = capture, repository = repository, onDismiss = { selectedCapture = null })
+        SavedCapturePlaybackDialog(
+            capture = capture,
+            repository = repository,
+            refreshOnOpen = refreshSelectedCaptureOnOpen,
+            onDismiss = { selectedCapture = null; refreshSelectedCaptureOnOpen = false }
+        )
     }
 }
 
@@ -574,6 +582,7 @@ private fun SavedCaptureCard(
     capture: BrowserCaptureEntity,
     title: String,
     onPlay: () -> Unit,
+    onRefresh: () -> Unit,
     onCopy: () -> Unit,
     onExternal: () -> Unit,
     onDelete: () -> Unit
@@ -590,6 +599,10 @@ private fun SavedCaptureCard(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = onPlay) { Text("تشغيل") }
+                OutlinedButton(onClick = onRefresh) { Text("تحديث الرابط") }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = onCopy) { Text("نسخ الرابط والرؤوس") }
                 OutlinedButton(onClick = onExternal) { Text("مشغل خارجي") }
             }
@@ -632,7 +645,11 @@ private fun openSavedCaptureExternally(context: Context, capture: BrowserCapture
     val mediaUri = runCatching {
         SavedMediaLoopbackRelay.start(capture.mediaUrl, savedCaptureHeaders(capture))
     }.getOrElse {
-        android.widget.Toast.makeText(context, "تعذر تجهيز رابط التشغيل المحلي.", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(
+            context,
+            "تعذر تجهيز الرابط: " + ExternalPlayerIntentPolicy.shortRelayFailure(it),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
         return
     }
     val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
@@ -676,7 +693,12 @@ private fun openSavedCaptureExternally(context: Context, capture: BrowserCapture
 }
 
 @Composable
-private fun SavedCapturePlaybackDialog(capture: BrowserCaptureEntity, repository: MediaFlowRepository, onDismiss: () -> Unit) {
+private fun SavedCapturePlaybackDialog(
+    capture: BrowserCaptureEntity,
+    repository: MediaFlowRepository,
+    refreshOnOpen: Boolean,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeCapture by remember(capture.id) { mutableStateOf(capture) }
@@ -711,6 +733,9 @@ private fun SavedCapturePlaybackDialog(capture: BrowserCaptureEntity, repository
             hiddenWebView = null
             refreshInProgress = false
         }
+    }
+    LaunchedEffect(capture.id, refreshOnOpen) {
+        if (refreshOnOpen) startRefresh()
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {

@@ -1,5 +1,12 @@
 package com.tombad8900.mediaflow
 
+import java.io.IOException
+import java.net.BindException
+import java.net.SocketException
+import java.net.UnknownHostException
+import java.net.URISyntaxException
+import javax.net.ssl.SSLException
+
 internal object ExternalPlayerIntentPolicy {
     const val HLS_MIME_TYPE = "application/x-mpegURL"
     const val VIDEO_MIME_TYPE = "video/*"
@@ -14,4 +21,16 @@ internal object ExternalPlayerIntentPolicy {
         mediaPackages: Collection<String>,
         browserPackages: Set<String>
     ): Set<String> = mediaPackages.filterNot { it in browserPackages }.toSet()
+
+    /** Short diagnostics only: never surface exception messages or signed URL data. */
+    fun shortRelayFailure(error: Throwable): String = when (error) {
+        is BindException -> "المنفذ المحلي مشغول"
+        is UnknownHostException -> "تعذر العثور على خادم الوسائط"
+        is SSLException -> "فشل الاتصال الآمن بخادم الوسائط"
+        is SocketException -> "تعذر تشغيل خادم الرابط المحلي"
+        is SecurityException -> "رفض النظام فتح خادم الرابط المحلي"
+        is IllegalArgumentException, is URISyntaxException -> "رابط الوسائط غير صالح"
+        is IOException -> "تعذر الاتصال بخادم الوسائط"
+        else -> "خطأ " + error.javaClass.simpleName.take(32)
+    }
 }

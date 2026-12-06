@@ -76,4 +76,35 @@ segment001.ts
         assertFalse(runCatching { RelayUrlPolicy.requireHttpUrl("file:///etc/passwd") }.isSuccess)
         assertFalse(runCatching { RelayUrlPolicy.requireHttpUrl("http://localhost/admin") }.isSuccess)
     }
+
+    @Test fun preparationStartsLoopbackWithoutResolvingUpstreamOnCallingThread() {
+        var dnsLookups = 0
+        val dns = object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                dnsLookups++
+                throw java.net.UnknownHostException("must run only when the relay worker fetches media")
+            }
+        }
+        val session = SavedMediaLoopbackRelay.Session(
+            mediaUrl = "https://media.example/master.m3u8?token=private",
+            savedHeaders = mapOf("User-Agent" to "MediaFlow test"),
+            idleTimeoutMs = 120_000L,
+            dns = dns
+        )
+        try {
+            session.start()
+            val localUrl = session.localUrl
+            assertTrue(localUrl.startsWith("http://127.0.0.1:"))
+            assertTrue(session.isRunning())
+            assertEquals(0, dnsLookups)
+        } finally {
+            session.stop()
+        }
+    }
+
+    @Test fun preparationRejectsNonHttpSchemes() {
+        assertFalse(runCatching {
+            SavedMediaLoopbackRelay.Session("file:///sdcard/video.m3u8", emptyMap(), 120_000L)
+        }.isSuccess)
+    }
 }
