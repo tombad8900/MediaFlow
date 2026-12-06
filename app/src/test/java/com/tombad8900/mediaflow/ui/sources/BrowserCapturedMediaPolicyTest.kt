@@ -94,6 +94,44 @@ class BrowserCapturedMediaPolicyTest {
             BrowserCapturedMediaPolicy.counts(groups))
     }
 
+    @Test fun countsOneThousandSegmentsPerManifestWithoutRetainingTheirRequests() {
+        val page = "https://site.example/watch"
+        val hls = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/live/index.m3u8",
+            type="m3u8", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap())
+        val dash = hls.copy(url="https://cdn.example/live/stream.mpd", type="mpd")
+        val counter = CapturedMediaSegmentCounter()
+        counter.registerManifest(hls)
+        counter.registerManifest(dash)
+
+        repeat(1_000) { index ->
+            val segment = if (index % 2 == 0) {
+                hls.copy(url="https://cdn.example/live/segment-$index.ts", type="segment", referer=hls.url)
+            } else {
+                dash.copy(url="https://cdn.example/live/chunk-$index.m4s", type="segment", referer=dash.url)
+            }
+            assertTrue(counter.record(segment))
+        }
+
+        assertEquals(500, counter.countFor(hls))
+        assertEquals(500, counter.countFor(dash))
+        assertEquals(1_000, counter.totalCount())
+        assertEquals(2, counter.retainedManifestCount())
+        assertEquals(CapturedMediaCounts(mediaCount=2, qualityCount=0, segmentCount=1_000),
+            BrowserCapturedMediaPolicy.counts(BrowserCapturedMediaPolicy.groups(listOf(hls, dash)), counter.totalCount()))
+    }
+
+    @Test fun directMp4IsNotCountedAsSegmentWithoutManifestCorrelation() {
+        val direct = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/movie.mp4",
+            type="mp4", referer="https://site.example/watch", userAgent="", cookies="", origin="",
+            frameId="frame-a", frameIsMainFrame=false, parentFrameId=null,
+            frameUrl="https://site.example/watch", frameOrigin="https://site.example", customHeaders=emptyMap())
+        val counter = CapturedMediaSegmentCounter()
+        assertFalse(counter.record(direct))
+        assertEquals(0, counter.totalCount())
+    }
+
     @Test fun dashMp4FragmentsCanBeRecognizedByInitNameWithoutRangeHeader() {
         val page = "https://site.example/watch"
         val manifest = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/live.mpd",

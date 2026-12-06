@@ -77,7 +77,7 @@ internal object BrowserCapturedMediaPolicy {
         }
     }
 
-    private fun parentManifestFor(
+    internal fun parentManifestFor(
         item: CapturedMediaRequest,
         manifests: List<CapturedMediaRequest>
     ): CapturedMediaRequest? {
@@ -124,11 +124,14 @@ internal object BrowserCapturedMediaPolicy {
         }
     }
 
-    fun counts(groups: List<CapturedMediaGroup>): CapturedMediaCounts =
+    fun counts(
+        groups: List<CapturedMediaGroup>,
+        segmentCount: Int = groups.sumOf { group -> group.segments.distinctBy(::idForCount).size }
+    ): CapturedMediaCounts =
         CapturedMediaCounts(
             mediaCount = groups.size,
             qualityCount = groups.sumOf { group -> group.variants.distinctBy(::idForCount).size },
-            segmentCount = groups.sumOf { group -> group.segments.distinctBy(::idForCount).size }
+            segmentCount = segmentCount
         )
 
     private fun idForCount(item: CapturedMediaRequest): String =
@@ -148,6 +151,50 @@ internal object BrowserCapturedMediaPolicy {
         val key = normalizedUrl(referer) ?: return null
         return captured.lastOrNull { it.frameId == frameId && it.type == "m3u8" && normalizedUrl(it.url) == key }?.url
     }
+}
+
+/**
+ * Counts observed HLS/DASH segment requests without retaining segment URLs.
+ * Only manifest requests are kept so lookups stay independent of segment volume.
+ */
+internal class CapturedMediaSegmentCounter {
+    private val manifests = LinkedHashMap<String, CapturedMediaRequest>()
+    private val countsByManifest = LinkedHashMap<String, Int>()
+
+    fun registerManifest(item: CapturedMediaRequest) {
+        if (item.type != "m3u8" && item.type != "mpd") return
+        val id = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+        manifests[id] = item
+        countsByManifest.getOrPut(id) { 0 }
+    }
+
+    /** Returns true when the request must not become an independent Play row. */
+    fun record(item: CapturedMediaRequest): Boolean {
+        val segmentType = item.type == "segment" || item.type == "audio"
+        if (!segmentType && item.type != "mp4") return false
+        val parent = BrowserCapturedMediaPolicy.parentManifestFor(item, manifests.values.toList())
+        if (parent != null) {
+            val id = BrowserCapturedMediaPolicy.identity(parent.frameId, parent.frameUrl ?: parent.referer, parent.url)
+            countsByManifest[id] = (countsByManifest[id] ?: 0) + 1
+            return true
+        }
+        // HLS/DASH segment types stay hidden even if their manifest was not observed.
+        return segmentType
+    }
+
+    fun totalCount(): Int = countsByManifest.values.sum()
+
+    fun clear() {
+        manifests.clear()
+        countsByManifest.clear()
+    }
+
+    internal fun countFor(manifest: CapturedMediaRequest): Int {
+        val id = BrowserCapturedMediaPolicy.identity(manifest.frameId, manifest.frameUrl ?: manifest.referer, manifest.url)
+        return countsByManifest[id] ?: 0
+    }
+
+    internal fun retainedManifestCount(): Int = manifests.size
 }
 
 internal object CapturedMediaExportFormatter {

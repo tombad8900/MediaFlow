@@ -102,8 +102,10 @@ fun WebsiteBrowserScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
+    val segmentCounter = remember { CapturedMediaSegmentCounter() }
+    var hiddenSegmentCount by remember { mutableStateOf(0) }
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
-    val captureCounts = BrowserCapturedMediaPolicy.counts(capturedGroups)
+    val captureCounts = BrowserCapturedMediaPolicy.counts(capturedGroups, hiddenSegmentCount)
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(false) }
     var captureSite by remember { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
@@ -117,6 +119,11 @@ fun WebsiteBrowserScreen(
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
         mainHandler.post {
+            if (item.type == "m3u8" || item.type == "mpd") segmentCounter.registerManifest(item)
+            if (segmentCounter.record(item)) {
+                hiddenSegmentCount = segmentCounter.totalCount()
+                return@post
+            }
             val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
             val index = capturedMedia.indexOfFirst { existing ->
                 BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == identity
@@ -138,6 +145,7 @@ fun WebsiteBrowserScreen(
                                 BrowserCapturedMediaPolicy.identity(old.frameId, old.frameUrl ?: old.referer, old.url) == id
                             }
                             if (found >= 0) capturedMedia[found] = variant else capturedMedia.add(variant)
+                            segmentCounter.registerManifest(variant)
                         }
                     }
                 }.start()
@@ -184,6 +192,8 @@ fun WebsiteBrowserScreen(
                         } else {
                             address = normalized
                             capturedMedia.clear()
+                            segmentCounter.clear()
+                            hiddenSegmentCount = 0
                             selectedCapturedMedia = null
                             captureSite = BrowserNavigationPolicy.registrableDomain(normalized)
                             currentUrl = normalized
