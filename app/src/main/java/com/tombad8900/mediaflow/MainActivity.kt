@@ -1,6 +1,8 @@
 package com.tombad8900.mediaflow
 
+import android.content.Intent
 import android.content.Context
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -33,9 +35,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -46,10 +51,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import org.json.JSONObject
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -281,9 +299,19 @@ private fun LibraryScreen(
     repository: MediaFlowRepository,
     onOpenSources: () -> Unit
 ) {
+    val context = LocalContext.current
     val titles by repository.titles.observeAll().collectAsState(initial = emptyList())
     val captures by repository.observeBrowserCaptures().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var selectedCapture by remember { mutableStateOf<BrowserCaptureEntity?>(null) }
+    var expandedCaptureBranches by remember { mutableStateOf(emptySet<String>()) }
+    val captureGroups = captures.filter { capture ->
+        val parent = savedCapturePlaylistParent(capture)
+        parent.isNullOrBlank() || captures.none { it.mediaUrl == parent }
+    }.map { master -> master to captures.filter { child ->
+        child.id != master.id && savedCapturePlaylistParent(child) == master.mediaUrl
+    } }
     var librarySection by rememberSaveable { mutableStateOf("الأعمال") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("الكل") }
@@ -353,16 +381,31 @@ private fun LibraryScreen(
                 } else {
                     Text("الوسائط المحفوظة (${captures.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MediaFlowNavy)
                     Spacer(Modifier.height(10.dp))
-                    captures.forEach { capture ->
-                        Card(modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.padding(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${capture.host} • ${capture.mediaType}", modifier = Modifier.weight(1f), color = MediaFlowNavy, fontWeight = FontWeight.SemiBold)
-                                    TextButton(onClick = { scope.launch { repository.deleteBrowserCapture(capture.id) } }) { Text("حذف", color = Color(0xFFB3261E)) }
-                                }
-                                Text(capture.mediaUrl, color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                Spacer(Modifier.height(4.dp))
-                                Text("صفحة المصدر: ${capture.sourcePageUrl}", color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    captureGroups.forEach { (master, variants) ->
+                        SavedCaptureCard(
+                            capture = master,
+                            title = if (master.mediaType.equals("m3u8", true) && variants.isNotEmpty()) "قائمة HLS الرئيسية • ${master.host}" else "${master.host} • ${master.mediaType}",
+                            onPlay = { selectedCapture = master },
+                            onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(master))) },
+                            onExternal = { openSavedCaptureExternally(context, master) },
+                            onDelete = { scope.launch { repository.deleteBrowserCapture(master.id) } }
+                        )
+                        if (variants.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("الفروع والجودات المحفوظة (${variants.size})", modifier = Modifier.weight(1f), color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    expandedCaptureBranches = if (master.mediaUrl in expandedCaptureBranches) expandedCaptureBranches - master.mediaUrl else expandedCaptureBranches + master.mediaUrl
+                                }) { Text(if (master.mediaUrl in expandedCaptureBranches) "إخفاء" else "عرض") }
+                            }
+                            if (master.mediaUrl in expandedCaptureBranches) variants.forEach { variant ->
+                                SavedCaptureCard(
+                                    capture = variant,
+                                    title = "${savedCaptureQualityLabel(variant) ?: "فرع HLS"} • ${variant.host}",
+                                    onPlay = { selectedCapture = variant },
+                                    onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(variant))) },
+                                    onExternal = { openSavedCaptureExternally(context, variant) },
+                                    onDelete = { scope.launch { repository.deleteBrowserCapture(variant.id) } }
+                                )
                             }
                         }
                     }
@@ -397,6 +440,9 @@ private fun LibraryScreen(
                 }
             }
         }
+    }
+    selectedCapture?.let { capture ->
+        SavedCapturePlaybackDialog(capture = capture, onDismiss = { selectedCapture = null })
     }
 }
 
@@ -503,6 +549,123 @@ private fun SettingsRow(title: String, description: String) {
             Text(title, fontWeight = FontWeight.SemiBold, color = MediaFlowNavy)
             Spacer(Modifier.height(4.dp))
             Text(description, color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+
+@Composable
+private fun SavedCaptureCard(
+    capture: BrowserCaptureEntity,
+    title: String,
+    onPlay: () -> Unit,
+    onCopy: () -> Unit,
+    onExternal: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f), color = MediaFlowNavy, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFB3261E)) }
+            }
+            Text(capture.mediaUrl, color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+            Spacer(Modifier.height(4.dp))
+            Text("صفحة المصدر: ${capture.sourcePageUrl}", color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = onPlay) { Text("تشغيل") }
+                OutlinedButton(onClick = onCopy) { Text("نسخ الرابط والرؤوس") }
+                OutlinedButton(onClick = onExternal) { Text("مشغل خارجي") }
+            }
+        }
+    }
+}
+
+private const val SAVED_CAPTURE_METADATA_KEY = "_mediaflow"
+
+private fun savedCaptureMetadata(capture: BrowserCaptureEntity): JSONObject =
+    runCatching { JSONObject(capture.headersJson).optJSONObject(SAVED_CAPTURE_METADATA_KEY) ?: JSONObject() }.getOrDefault(JSONObject())
+
+private fun savedCapturePlaylistParent(capture: BrowserCaptureEntity): String? =
+    savedCaptureMetadata(capture).optString("playlistParentUrl").takeIf { it.isNotBlank() && it != "null" }
+
+private fun savedCaptureQualityLabel(capture: BrowserCaptureEntity): String? =
+    savedCaptureMetadata(capture).optString("qualityLabel").takeIf { it.isNotBlank() && it != "null" }
+
+private fun savedCaptureHeaders(capture: BrowserCaptureEntity): Map<String, String> = buildMap {
+    val json = runCatching { JSONObject(capture.headersJson) }.getOrNull() ?: return@buildMap
+    val keys = json.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        if (key == SAVED_CAPTURE_METADATA_KEY) continue
+        val value = json.optString(key)
+        if (value.isNotBlank() && value != "null") put(key, value)
+    }
+}
+
+private fun savedCaptureCopyText(capture: BrowserCaptureEntity): String {
+    val headers = savedCaptureHeaders(capture)
+    val displayHeaders = headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }.ifBlank { "(no saved headers)" }
+    val ffplayHeaders = headers.entries.joinToString(separator = "\r\n", postfix = if (headers.isEmpty()) "" else "\r\n") { "${it.key}: ${it.value}" }
+    fun shellAnsi(value: String) = value.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
+    fun shellQuote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+    return "${capture.mediaUrl}\n\nHeaders:\n${displayHeaders}\n\nffplay -headers $'${shellAnsi(ffplayHeaders)}' ${shellQuote(capture.mediaUrl)}"
+}
+
+private fun openSavedCaptureExternally(context: Context, capture: BrowserCaptureEntity) {
+    val headers = savedCaptureHeaders(capture)
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(capture.mediaUrl))
+    headers["User-Agent"]?.let { intent.putExtra(":http-user-agent", it) }
+    headers["Referer"]?.let { intent.putExtra(":http-referrer", it) }
+    headers["Cookie"]?.let { intent.putExtra(":http-cookie", it) }
+    headers["Origin"]?.let { intent.putExtra(":http-origin", it) }
+    if (headers.isNotEmpty()) intent.putExtra(":http-headers", headers.entries.joinToString("\r\n", postfix = "\r\n") { "${it.key}: ${it.value}" })
+    context.startActivity(Intent.createChooser(intent, "فتح باستخدام"))
+}
+
+@Composable
+private fun SavedCapturePlaybackDialog(capture: BrowserCaptureEntity, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val headers = remember(capture.id, capture.headersJson) { savedCaptureHeaders(capture) }
+    var playbackError by remember(capture.id) { mutableStateOf<String?>(null) }
+    val player = remember(capture.id, capture.headersJson) {
+        val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)).build()
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { playbackError = "تعذر تشغيل الوسيط." }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(player, capture.mediaUrl) {
+        player.setMediaItem(MediaItem.fromUri(capture.mediaUrl))
+        player.prepare()
+        player.playWhenReady = true
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("مشغل MediaFlow", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(onClick = onDismiss) { Text("إغلاق") }
+                }
+                Spacer(Modifier.height(8.dp))
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(230.dp),
+                    factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = true } },
+                    update = { it.player = player }
+                )
+                playbackError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Spacer(Modifier.height(6.dp))
+                Text("${capture.host} • ${capture.mediaType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -15,6 +15,11 @@ internal object BrowserCapturedMediaHeaderCodec {
         add("User-Agent", media.userAgent)
         add("Cookie", media.cookies)
         media.customHeaders.forEach { (name, value) -> add(name, value) }
+        val playlistMetadata = JSONObject()
+        media.playlistParentUrl?.let { playlistMetadata.put("playlistParentUrl", it) }
+        media.qualityLabel?.let { playlistMetadata.put("qualityLabel", it) }
+        media.playlistRole?.let { playlistMetadata.put("playlistRole", it.name) }
+        if (playlistMetadata.length() > 0) headers.put("_mediaflow", playlistMetadata)
         return headers.toString()
     }
 }
