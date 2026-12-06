@@ -629,16 +629,50 @@ private fun savedCaptureCopyText(capture: BrowserCaptureEntity): String {
 }
 
 private fun openSavedCaptureExternally(context: Context, capture: BrowserCaptureEntity) {
-    val headers = savedCaptureHeaders(capture)
-    val mediaUri = runCatching { SavedMediaLoopbackRelay.start(capture.mediaUrl, headers) }
-        .getOrElse { Uri.parse(capture.mediaUrl) }
-    val intent = Intent(Intent.ACTION_VIEW, mediaUri)
-    headers["User-Agent"]?.let { intent.putExtra(":http-user-agent", it) }
-    headers["Referer"]?.let { intent.putExtra(":http-referrer", it) }
-    headers["Cookie"]?.let { intent.putExtra(":http-cookie", it) }
-    headers["Origin"]?.let { intent.putExtra(":http-origin", it) }
-    if (headers.isNotEmpty()) intent.putExtra(":http-headers", headers.entries.joinToString("\r\n", postfix = "\r\n") { "${it.key}: ${it.value}" })
-    context.startActivity(Intent.createChooser(intent, "فتح باستخدام"))
+    val mediaUri = runCatching {
+        SavedMediaLoopbackRelay.start(capture.mediaUrl, savedCaptureHeaders(capture))
+    }.getOrElse {
+        android.widget.Toast.makeText(context, "تعذر تجهيز رابط التشغيل المحلي.", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
+        mediaUri,
+        ExternalPlayerIntentPolicy.mimeType(capture.mediaType)
+    )
+
+    val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+    val browserPackages = buildSet {
+        context.packageManager.resolveActivity(browserProbe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName?.let(::add)
+        context.packageManager.queryIntentActivities(
+            browserProbe,
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+        ).forEach { add(it.activityInfo.packageName) }
+    }
+    val mediaActivities = context.packageManager.queryIntentActivities(
+        mediaIntent,
+        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+    )
+    val suitablePackages = ExternalPlayerIntentPolicy.nonBrowserPackages(
+        mediaActivities.map { it.activityInfo.packageName },
+        browserPackages
+    )
+    if (suitablePackages.isEmpty()) {
+        android.widget.Toast.makeText(context, "لا يوجد مشغل وسائط مناسب مثبت لفتح هذا الرابط.", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+
+    val chooser = Intent.createChooser(mediaIntent, "فتح باستخدام")
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+        val excluded = mediaActivities
+            .filter { it.activityInfo.packageName !in suitablePackages }
+            .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            .toTypedArray()
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
+    }
+    runCatching { context.startActivity(chooser) }.onFailure {
+        android.widget.Toast.makeText(context, "تعذر فتح المشغل الخارجي.", android.widget.Toast.LENGTH_LONG).show()
+    }
 }
 
 @Composable
