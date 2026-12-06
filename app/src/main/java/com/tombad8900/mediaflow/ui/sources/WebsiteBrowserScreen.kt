@@ -57,8 +57,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -302,6 +304,7 @@ fun WebsiteBrowserScreen(
     selectedCapturedMedia?.let { media ->
         CapturedMediaPlaybackDialog(
             media = media,
+            onDiagnostic = onDiagnostic,
             onDismiss = { selectedCapturedMedia = null }
         )
     }
@@ -331,13 +334,14 @@ private fun CapturedQualityOption(label: String, onPlay: () -> Unit, onCopy: () 
         Text(label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium)
         Button(onClick = onPlay, modifier = Modifier.width(66.dp), shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
-        OutlinedButton(onClick = onCopy, modifier = Modifier.width(66.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
+        OutlinedButton(onClick = onCopy, modifier = Modifier.width(76.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ", maxLines = 1, softWrap = false) }
     }
 }
 
 @Composable
 private fun CapturedMediaPlaybackDialog(
     media: CapturedMediaRequest,
+    onDiagnostic: (event: String, details: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -351,19 +355,48 @@ private fun CapturedMediaPlaybackDialog(
         }
     }
     var playbackError by remember(media.url) { mutableStateOf<String?>(null) }
+    val latestHttpDataSource = remember(media.url, requestHeaders) {
+        java.util.concurrent.atomic.AtomicReference<androidx.media3.datasource.DefaultHttpDataSource?>(null)
+    }
     val player = remember(media.url, requestHeaders) {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(requestHeaders)
+        val httpFactory = DataSource.Factory {
+            DefaultHttpDataSource.Factory()
+                .setDefaultRequestProperties(requestHeaders)
+                .createDataSource()
+                .also(latestHttpDataSource::set)
+        }
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
     }
+    val loggedResponse = remember(media.url) { java.util.concurrent.atomic.AtomicInteger(0) }
+    fun logHttpStatus(status: Int) {
+        if (status > 0 && loggedResponse.compareAndSet(0, status)) {
+            onDiagnostic("استجابة HTTP لتشغيل الوسيط", "host=${media.host}; status=$status")
+        }
+    }
+    fun responseCodeFromDataSource(): Int? = runCatching {
+        val source = latestHttpDataSource.get() ?: return@runCatching null
+        source.javaClass.methods.firstOrNull {
+            it.name == "getResponseCode" && it.parameterCount == 0
+        }?.invoke(source) as? Int
+    }.getOrNull()
 
-    androidx.compose.runtime.DisposableEffect(player) {
+    androidx.compose.runtime.DisposableEffect(player, latestHttpDataSource) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = "تعذر تشغيل الوسيط."
+                val response = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()
+                response?.responseCode?.let(::logHttpStatus)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    responseCodeFromDataSource()?.let(::logHttpStatus)
+                }
             }
         }
         player.addListener(listener)

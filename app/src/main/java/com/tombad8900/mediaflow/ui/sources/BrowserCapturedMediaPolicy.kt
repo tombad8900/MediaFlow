@@ -32,21 +32,27 @@ internal object BrowserCapturedMediaPolicy {
 
     fun groups(items: List<CapturedMediaRequest>): List<CapturedMediaGroup> {
         fun id(item: CapturedMediaRequest) = identity(item.frameId, item.frameUrl ?: item.referer, item.url)
-        val groupedChildIds = items.filter { child ->
-            child.type == "m3u8" && child.playlistParentUrl != null && items.any { master ->
+        // Collapse rotating-token/fragment duplicates within each frame before grouping.
+        val uniqueItems = items.distinctBy(::id)
+        val groupedChildIds = uniqueItems.filter { child ->
+            child.type == "m3u8" && child.playlistParentUrl != null && uniqueItems.any { master ->
                 master !== child && master.type == "m3u8" && master.frameId == child.frameId &&
                     normalizedUrl(master.url) == normalizedUrl(child.playlistParentUrl)
             }
         }.map(::id).toSet()
-        return items.filterNot { id(it) in groupedChildIds }.map { master ->
-            CapturedMediaGroup(master, items.filter { child ->
+        return uniqueItems.filterNot { id(it) in groupedChildIds }.map { master ->
+            val variants = uniqueItems.filter { child ->
                 child !== master && child.type == "m3u8" && child.frameId == master.frameId &&
                     child.playlistParentUrl?.let(::normalizedUrl) == normalizedUrl(master.url)
-            })
+            }.distinctBy(::id)
+            CapturedMediaGroup(master, variants)
         }
     }
 
-    fun counts(groups: List<CapturedMediaGroup>): CapturedMediaCounts = CapturedMediaCounts(groups.size, groups.sumOf { it.variants.size })
+    fun counts(groups: List<CapturedMediaGroup>): CapturedMediaCounts =
+        CapturedMediaCounts(groups.size, groups.sumOf { group -> group.variants.distinctBy { item ->
+            identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+        }.size })
 
     fun displayName(url: String): String = runCatching {
         URI(url).path.orEmpty().substringAfterLast('/').ifBlank { URI(url).host.orEmpty() }

@@ -48,6 +48,22 @@ class BrowserCapturedMediaPolicyTest {
         assertTrue(groups.last().variants.isEmpty())
     }
 
+    @Test fun groupsDeduplicateRepeatedMasterUrlsWithinTheSameFrameAndCountsUseUniqueGroups() {
+        val master = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/master.m3u8?token=one",
+            type="m3u8", referer="https://site.example/watch", userAgent="", cookies="", origin="",
+            frameId="frame-a", frameIsMainFrame=false, parentFrameId=null, frameUrl="https://site.example/watch",
+            frameOrigin="https://site.example", customHeaders=emptyMap())
+        val duplicateMaster = master.copy(url="https://cdn.example/master.m3u8?token=rotated#fragment")
+        val variant = master.copy(url="https://cdn.example/720.m3u8", playlistParentUrl=master.url, qualityLabel="720p")
+        val duplicateVariant = variant.copy(url="https://cdn.example/720.m3u8?token=rotated",
+            playlistParentUrl=duplicateMaster.url)
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(master, duplicateMaster, variant, duplicateVariant))
+        assertEquals(1, groups.size)
+        assertEquals(master.url, groups.single().master.url)
+        assertEquals(1, groups.single().variants.size)
+        assertEquals(CapturedMediaCounts(mediaCount=1, qualityCount=1), BrowserCapturedMediaPolicy.counts(groups))
+    }
+
     @Test fun expandedDetailsIdentitySurvivesRotatingQueryTokens() {
         val first = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=first")
         val refreshed = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=second")
