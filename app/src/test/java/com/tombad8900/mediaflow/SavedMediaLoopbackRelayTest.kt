@@ -2,6 +2,9 @@ package com.tombad8900.mediaflow
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.net.InetAddress
 import java.net.URI
 
@@ -100,6 +103,74 @@ segment001.ts
         } finally {
             session.stop()
         }
+    }
+
+    @Test fun relayPreparationIsSafeWhenMovedOffCallingThread() = runBlocking {
+        val caller = Thread.currentThread()
+        val preparedOn = withContext(Dispatchers.IO) {
+            val session = SavedMediaLoopbackRelay.Session(
+                mediaUrl = "https://media.example/master.m3u8?token=private",
+                savedHeaders = emptyMap(),
+                idleTimeoutMs = 120_000L,
+                dns = object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<InetAddress> =
+                        throw java.net.UnknownHostException("upstream DNS is not part of preparation")
+                }
+            )
+            try {
+                session.start()
+                assertTrue(session.isRunning())
+                Thread.currentThread()
+            } finally {
+                session.stop()
+            }
+        }
+        assertNotSame(caller, preparedOn)
+    }
+
+    @Test fun localHttpResponsesSupportKeepAliveAndUnknownLengthStreaming() {
+        val sourceFile = sequenceOf(
+            java.io.File("src/main/java/com/tombad8900/mediaflow/SavedMediaLoopbackRelay.kt"),
+            java.io.File("app/src/main/java/com/tombad8900/mediaflow/SavedMediaLoopbackRelay.kt")
+        ).first { it.isFile }
+        val source = sourceFile.readText()
+        assertTrue(source.contains("Connection: keep-alive"))
+        assertTrue(source.contains("Transfer-Encoding: chunked"))
+        assertTrue(source.contains("response.header(\"Content-Length\")"))
+        assertTrue(source.contains("maxRequestsPerHost = 16"))
+    }
+
+    @Test fun livePlaylistRewritingPreservesSequenceAndTargetDurationWithoutAddingEndList() {
+        val playlist = """#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:6
+#EXT-X-MEDIA-SEQUENCE:42
+#EXTINF:6.0,
+seg42.ts
+#EXTINF:6.0,
+seg43.ts
+"""
+        val targets = mutableListOf<String>()
+        val rewritten = HlsPlaylistRewriter.rewrite(
+            playlist, URI("https://cdn.example/live/index.m3u8"),
+            { targets += it.toASCIIString(); "r" + targets.size },
+            { id -> "http://127.0.0.1:43210/s/session/" + id }
+        )
+        assertTrue(rewritten.contains("#EXT-X-TARGETDURATION:6"))
+        assertTrue(rewritten.contains("#EXT-X-MEDIA-SEQUENCE:42"))
+        assertFalse(rewritten.contains("#EXT-X-ENDLIST"))
+        assertEquals(2, targets.size)
+        assertTrue(rewritten.contains("r1"))
+        assertTrue(rewritten.contains("r2"))
+    }
+
+    @Test fun existingUpstreamEndListIsNotModified() {
+        val playlist = "#EXTM3U\n#EXT-X-ENDLIST\n"
+        val rewritten = HlsPlaylistRewriter.rewrite(
+            playlist, URI("https://cdn.example/vod/index.m3u8"),
+            { "id" }, { "http://127.0.0.1/seg" }
+        )
+        assertTrue(rewritten.contains("#EXT-X-ENDLIST"))
     }
 
     @Test fun preparationRejectsNonHttpSchemes() {

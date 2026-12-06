@@ -67,24 +67,29 @@ internal object SavedMediaLoopbackRelay {
         private val reverse = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val token = UUID.randomUUID().toString().replace("-", "")
         private val server = ServerSocket()
-        private val workers = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS,
-            ArrayBlockingQueue(16),
+        private val workers = ThreadPoolExecutor(12, 16, 30L, TimeUnit.SECONDS,
+            ArrayBlockingQueue(128),
             { r -> Thread(r, "MediaFlow-relay-worker").apply { isDaemon = true } },
             ThreadPoolExecutor.AbortPolicy())
         private val watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "MediaFlow-relay-watchdog").apply { isDaemon = true }
         }
         private val client = OkHttpClient.Builder().dns(dns)
-            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS).callTimeout(2, TimeUnit.MINUTES)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            })
+            .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS).callTimeout(10, TimeUnit.MINUTES)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true).build()
 
         val localUrl: String get() = localUrl(register(root))
 
         fun start() {
             check(!stopped.get())
             server.reuseAddress = false
-            server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 8)
+            server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 64)
             val period = (idleTimeoutMs / 4).coerceIn(25L, 1000L)
             watchdog.scheduleWithFixedDelay({
                 val now = System.currentTimeMillis()
@@ -142,54 +147,58 @@ internal object SavedMediaLoopbackRelay {
 
         private fun handle(socket: Socket) {
             socket.use { s ->
-                s.soTimeout = 15_000
+                s.soTimeout = 60_000
                 val input = BufferedInputStream(s.getInputStream())
                 val output = BufferedOutputStream(s.getOutputStream())
                 try {
-                    val request = readLine(input, 4096) ?: return
-                    val parts = request.split(' ')
-                    if (parts.size != 3 || parts[0] !in setOf("GET", "HEAD") || parts[2] != "HTTP/1.1") {
-                        simple(output, 405, "Method Not Allowed"); return
-                    }
-                    val incoming = LinkedHashMap<String, String>()
-                    var total = 0
-                    while (true) {
-                        val line = readLine(input, 8192) ?: throw IOException("Bad headers")
-                        total += line.length
-                        if (total > 16_384) throw IOException("Headers too large")
-                        if (line.isEmpty()) break
-                        val at = line.indexOf(':')
-                        if (at <= 0) throw IOException("Bad header")
-                        val name = line.substring(0, at).trim()
-                        val value = line.substring(at + 1).trim()
-                        if (name.any { it == '\r' || it == '\n' } || value.any { it == '\r' || it == '\n' }) throw IOException("Bad header")
-                        incoming[name.lowercase()] = value
-                    }
-                    if (incoming["host"] != "127.0.0.1:" + server.localPort) {
-                        simple(output, 403, "Forbidden"); return
-                    }
-                    val match = Regex("^/s/([a-f0-9]{32})/([a-f0-9]{32})$").matchEntire(parts[1].substringBefore('?'))
-                    if (match == null || match.groupValues[1] != token) {
-                        simple(output, 404, "Not Found"); return
-                    }
-                    val upstreamUri = resources[match.groupValues[2]]
-                    if (upstreamUri == null) { simple(output, 404, "Not Found"); return }
-                    lastActivity.set(System.currentTimeMillis())
-                    fetch(upstreamUri, parts[0], incoming).use { response ->
-                        val body = response.body
-                        val type = response.header("Content-Type").orEmpty()
-                        val playlist = parts[0] == "GET" && body != null &&
-                            (type.contains("mpegurl", true) || upstreamUri.path.lowercase().endsWith(".m3u8"))
-                        if (playlist) {
-                            val bytes = readBounded(body!!.byteStream(), 2 * 1024 * 1024)
-                            val playlistText = String(bytes, StandardCharsets.UTF_8)
-                            require(playlistText.trimStart().startsWith("#EXTM3U")) { "Invalid HLS playlist" }
-                            val rewritten = HlsPlaylistRewriter.rewrite(
-                                playlistText, response.request.url.toUri(),
-                                { register(it) }, { id -> localUrl(id) }
-                            ).toByteArray(StandardCharsets.UTF_8)
-                            writeBytes(output, response, rewritten)
-                        } else streamResponse(output, response, parts[0] == "HEAD")
+                    while (!stopped.get()) {
+                        val request = readLine(input, 4096) ?: return
+                        val parts = request.split(' ')
+                        if (parts.size != 3 || parts[0] !in setOf("GET", "HEAD") || parts[2] != "HTTP/1.1") {
+                            simple(output, 405, "Method Not Allowed"); return
+                        }
+                        val incoming = LinkedHashMap<String, String>()
+                        var total = 0
+                        while (true) {
+                            val line = readLine(input, 8192) ?: throw IOException("Bad headers")
+                            total += line.length
+                            if (total > 16_384) throw IOException("Headers too large")
+                            if (line.isEmpty()) break
+                            val at = line.indexOf(':')
+                            if (at <= 0) throw IOException("Bad header")
+                            val name = line.substring(0, at).trim()
+                            val value = line.substring(at + 1).trim()
+                            if (name.any { it == '\r' || it == '\n' } || value.any { it == '\r' || it == '\n' }) throw IOException("Bad header")
+                            incoming[name.lowercase()] = value
+                        }
+                        val keepAlive = incoming["connection"]?.split(',')?.none { it.trim().equals("close", true) } ?: true
+                        if (incoming["host"] != "127.0.0.1:" + server.localPort) {
+                            simple(output, 403, "Forbidden"); return
+                        }
+                        val match = Regex("^/s/([a-f0-9]{32})/([a-f0-9]{32})$").matchEntire(parts[1].substringBefore('?'))
+                        if (match == null || match.groupValues[1] != token) {
+                            simple(output, 404, "Not Found"); return
+                        }
+                        val upstreamUri = resources[match.groupValues[2]]
+                        if (upstreamUri == null) { simple(output, 404, "Not Found"); return }
+                        lastActivity.set(System.currentTimeMillis())
+                        fetch(upstreamUri, parts[0], incoming).use { response ->
+                            val body = response.body
+                            val type = response.header("Content-Type").orEmpty()
+                            val playlist = parts[0] == "GET" && body != null &&
+                                (type.contains("mpegurl", true) || upstreamUri.path.lowercase().endsWith(".m3u8"))
+                            if (playlist) {
+                                val bytes = readBounded(body!!.byteStream(), 2 * 1024 * 1024)
+                                val playlistText = String(bytes, StandardCharsets.UTF_8)
+                                require(playlistText.trimStart().startsWith("#EXTM3U")) { "Invalid HLS playlist" }
+                                val rewritten = HlsPlaylistRewriter.rewrite(
+                                    playlistText, response.request.url.toUri(),
+                                    { register(it) }, { id -> localUrl(id) }
+                                ).toByteArray(StandardCharsets.UTF_8)
+                                writeBytes(output, response, rewritten, keepAlive)
+                            } else streamResponse(output, response, parts[0] == "HEAD", keepAlive)
+                        }
+                        if (!keepAlive) return
                     }
                 } catch (_: Exception) {
                     runCatching { simple(output, 502, "Bad Gateway") }
@@ -226,40 +235,79 @@ internal object SavedMediaLoopbackRelay {
 
         private fun effectivePort(uri: URI) = if (uri.port >= 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
 
-        private fun streamResponse(out: BufferedOutputStream, response: Response, head: Boolean) {
+        private fun streamResponse(
+            out: BufferedOutputStream,
+            response: Response,
+            head: Boolean,
+            keepAlive: Boolean
+        ) {
             val body = response.body
-            writeHeaders(out, response, body?.contentLength() ?: -1L,
-                response.header("Content-Type") ?: "application/octet-stream")
-            if (!head && body != null) {
+            val length = body?.contentLength()
+                ?.takeIf { it >= 0L }
+                ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0L }
+                ?: -1L
+            val hasNoBody = head || response.code == 204 || response.code == 304
+            val chunked = length < 0L && !hasNoBody
+            writeHeaders(
+                out, response, length,
+                response.header("Content-Type") ?: "application/octet-stream",
+                keepAlive, chunked
+            )
+            if (!hasNoBody && body != null) {
                 val buffer = ByteArray(32 * 1024)
                 body.byteStream().use { stream ->
                     while (true) {
                         val count = stream.read(buffer)
                         if (count < 0) break
-                        out.write(buffer, 0, count); out.flush()
+                        if (chunked) {
+                            out.write(Integer.toHexString(count).toByteArray(StandardCharsets.US_ASCII))
+                            out.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        }
+                        out.write(buffer, 0, count)
+                        if (chunked) out.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        out.flush()
                         lastActivity.set(System.currentTimeMillis())
                     }
+                }
+                if (chunked) {
+                    out.write("0\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                    out.flush()
                 }
             }
         }
 
-        private fun writeBytes(out: BufferedOutputStream, response: Response, bytes: ByteArray) {
-            writeHeaders(out, response, bytes.size.toLong(), "application/vnd.apple.mpegurl")
-            out.write(bytes); out.flush()
+        private fun writeBytes(
+            out: BufferedOutputStream,
+            response: Response,
+            bytes: ByteArray,
+            keepAlive: Boolean
+        ) {
+            writeHeaders(out, response, bytes.size.toLong(), "application/vnd.apple.mpegurl", keepAlive, false)
+            out.write(bytes)
+            out.flush()
         }
 
-        private fun writeHeaders(out: BufferedOutputStream, response: Response, length: Long, type: String) {
+        private fun writeHeaders(
+            out: BufferedOutputStream,
+            response: Response,
+            length: Long,
+            type: String,
+            keepAlive: Boolean,
+            chunked: Boolean
+        ) {
             val reason = response.message.replace(Regex("[\\r\\n]"), " ").take(80)
             out.write(("HTTP/1.1 " + response.code + " " + reason + "\r\n").toByteArray(StandardCharsets.US_ASCII))
-            out.write("Connection: close\r\n".toByteArray(StandardCharsets.US_ASCII))
+            out.write((if (keepAlive) "Connection: keep-alive\r\nKeep-Alive: timeout=60, max=100\r\n" else "Connection: close\r\n").toByteArray(StandardCharsets.US_ASCII))
             out.write(("Content-Type: " + type.replace(Regex("[\\r\\n]"), "") + "\r\n").toByteArray(StandardCharsets.US_ASCII))
-            if (length >= 0) out.write(("Content-Length: " + length + "\r\n").toByteArray(StandardCharsets.US_ASCII))
+            if (length >= 0L) out.write(("Content-Length: " + length + "\r\n").toByteArray(StandardCharsets.US_ASCII))
+            else if (chunked) out.write("Transfer-Encoding: chunked\r\n".toByteArray(StandardCharsets.US_ASCII))
             listOf("Content-Range", "Accept-Ranges", "Cache-Control", "ETag", "Last-Modified").forEach { key ->
                 response.header(key)?.takeIf { it.length < 2048 && !it.contains('\r') && !it.contains('\n') }?.let {
                     out.write(("$key: $it\r\n").toByteArray(StandardCharsets.US_ASCII))
                 }
             }
-            out.write("\r\n".toByteArray(StandardCharsets.US_ASCII)); out.flush()
+            out.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+            out.flush()
         }
 
         private fun simple(socket: Socket, code: Int, reason: String) =

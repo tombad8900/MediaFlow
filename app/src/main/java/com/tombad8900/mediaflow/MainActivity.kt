@@ -92,6 +92,9 @@ import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicReference
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 
 private val MediaFlowNavy = Color(0xFF142536)
@@ -405,7 +408,7 @@ private fun LibraryScreen(
                             onPlay = { refreshSelectedCaptureOnOpen = false; selectedCapture = master },
                             onRefresh = { refreshSelectedCaptureOnOpen = true; selectedCapture = master },
                             onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(master))) },
-                            onExternal = { openSavedCaptureExternally(context, master) },
+                            onExternal = { openSavedCaptureExternally(context, master, scope) },
                             onDelete = { scope.launch { repository.deleteBrowserCapture(master.id) } }
                         )
                         if (variants.isNotEmpty()) {
@@ -422,7 +425,7 @@ private fun LibraryScreen(
                                     onPlay = { refreshSelectedCaptureOnOpen = false; selectedCapture = variant },
                                     onRefresh = { refreshSelectedCaptureOnOpen = true; selectedCapture = variant },
                                     onCopy = { clipboard.setText(AnnotatedString(savedCaptureCopyText(variant))) },
-                                    onExternal = { openSavedCaptureExternally(context, variant) },
+                                    onExternal = { openSavedCaptureExternally(context, variant, scope) },
                                     onDelete = { scope.launch { repository.deleteBrowserCapture(variant.id) } }
                                 )
                             }
@@ -642,57 +645,68 @@ private fun savedCaptureCopyText(capture: BrowserCaptureEntity): String {
     return "${capture.mediaUrl}\n\nHeaders:\n${displayHeaders}\n\nffplay -headers $'${shellAnsi(ffplayHeaders)}' ${shellQuote(capture.mediaUrl)}"
 }
 
-private fun openSavedCaptureExternally(context: Context, capture: BrowserCaptureEntity) {
+private fun openSavedCaptureExternally(
+    context: Context,
+    capture: BrowserCaptureEntity,
+    scope: CoroutineScope
+) {
     fun showFailure(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    val mediaUri = try {
-        SavedMediaLoopbackRelay.start(capture.mediaUrl, savedCaptureHeaders(capture))
-    } catch (error: Exception) {
-        showFailure(ExternalPlayerIntentPolicy.relayFailureMessage(error))
-        return
-    }
-
-    val chooser = try {
-        val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
-            mediaUri,
-            ExternalPlayerIntentPolicy.mimeType(capture.mediaType)
-        )
-        val browserProbe = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://example.com")
-        ).addCategory(Intent.CATEGORY_BROWSABLE)
-        val browserActivities = context.packageManager.queryIntentActivities(
-            browserProbe,
-            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
-        )
-        Intent.createChooser(mediaIntent, "فتح باستخدام").apply {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-                val browserPackages = browserActivities.map { it.activityInfo.packageName }.toSet()
-                val excluded = browserActivities
-                    .filter {
-                        ExternalPlayerIntentPolicy.isBrowserPackage(
-                            it.activityInfo.packageName,
-                            browserPackages
-                        )
-                    }
-                    .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-                    .toTypedArray()
-                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
+    scope.launch {
+        val mediaUri = try {
+            withContext(Dispatchers.IO) {
+                SavedMediaLoopbackRelay.start(capture.mediaUrl, savedCaptureHeaders(capture))
             }
+        } catch (error: Exception) {
+            showFailure(ExternalPlayerIntentPolicy.relayFailureMessage(error))
+            return@launch
         }
-    } catch (_: Exception) {
-        showFailure(ExternalPlayerIntentPolicy.intentBuildFailureMessage())
-        return
-    }
 
-    try {
-        context.startActivity(chooser)
-    } catch (_: android.content.ActivityNotFoundException) {
-        showFailure(ExternalPlayerIntentPolicy.noPlayerLaunchFailureMessage())
-    } catch (_: Exception) {
-        showFailure(ExternalPlayerIntentPolicy.launchFailureMessage())
+        val chooser = try {
+            val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
+                mediaUri,
+                ExternalPlayerIntentPolicy.mimeType(capture.mediaType)
+            )
+            val browserProbe = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://example.com")
+            ).addCategory(Intent.CATEGORY_BROWSABLE)
+            val browserActivities = context.packageManager.queryIntentActivities(
+                browserProbe,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+            )
+            Intent.createChooser(mediaIntent, "فتح باستخدام").apply {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    val browserPackages = browserActivities.map { it.activityInfo.packageName }.toSet()
+                    val excluded = browserActivities
+                        .filter {
+                            ExternalPlayerIntentPolicy.isBrowserPackage(
+                                it.activityInfo.packageName,
+                                browserPackages
+                            )
+                        }
+                        .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+                        .toTypedArray()
+                    putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
+                }
+            }
+        } catch (_: Exception) {
+            showFailure(ExternalPlayerIntentPolicy.intentBuildFailureMessage())
+            SavedMediaLoopbackRelay.stop()
+            return@launch
+        }
+
+        try {
+            context.startActivity(chooser)
+        } catch (_: android.content.ActivityNotFoundException) {
+            showFailure(ExternalPlayerIntentPolicy.noPlayerLaunchFailureMessage())
+            SavedMediaLoopbackRelay.stop()
+        } catch (_: Exception) {
+            showFailure(ExternalPlayerIntentPolicy.launchFailureMessage())
+            SavedMediaLoopbackRelay.stop()
+        }
     }
 }
 
