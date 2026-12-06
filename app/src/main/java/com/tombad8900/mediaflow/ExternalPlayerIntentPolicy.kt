@@ -17,10 +17,8 @@ internal object ExternalPlayerIntentPolicy {
             mediaType.contains("mpegurl", ignoreCase = true)
         ) HLS_MIME_TYPE else VIDEO_MIME_TYPE
 
-    fun nonBrowserPackages(
-        mediaPackages: Collection<String>,
-        browserPackages: Set<String>
-    ): Set<String> = mediaPackages.filterNot { it in browserPackages }.toSet()
+    fun isBrowserPackage(packageName: String, browserPackages: Set<String>): Boolean =
+        packageName in browserPackages
 
     /** Short diagnostics only: never surface exception messages or signed URL data. */
     fun shortRelayFailure(error: Throwable): String = when (error) {
@@ -33,4 +31,14 @@ internal object ExternalPlayerIntentPolicy {
         is IOException -> "تعذر الاتصال بخادم الوسائط"
         else -> "خطأ " + error.javaClass.simpleName.take(32)
     }
+
+    fun relayFailureMessage(error: Throwable): String =
+        "فشل تجهيز الرابط المحلي: " + shortRelayFailure(error)
+
+    fun intentBuildFailureMessage(): String = "فشل بناء طلب المشغل الخارجي"
+
+    fun noPlayerLaunchFailureMessage(): String =
+        "فشل إطلاق المشغل: لا يوجد مشغل وسائط مناسب مثبت"
+
+    fun launchFailureMessage(): String = "فشل إطلاق المشغل الخارجي"
 }

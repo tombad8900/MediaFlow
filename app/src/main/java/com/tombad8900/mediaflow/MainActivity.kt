@@ -642,53 +642,56 @@ private fun savedCaptureCopyText(capture: BrowserCaptureEntity): String {
 }
 
 private fun openSavedCaptureExternally(context: Context, capture: BrowserCaptureEntity) {
-    val mediaUri = runCatching {
+    fun showFailure(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    val mediaUri = try {
         SavedMediaLoopbackRelay.start(capture.mediaUrl, savedCaptureHeaders(capture))
-    }.getOrElse {
-        android.widget.Toast.makeText(
-            context,
-            "تعذر تجهيز الرابط: " + ExternalPlayerIntentPolicy.shortRelayFailure(it),
-            android.widget.Toast.LENGTH_LONG
-        ).show()
+    } catch (error: Exception) {
+        showFailure(ExternalPlayerIntentPolicy.relayFailureMessage(error))
         return
     }
-    val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
-        mediaUri,
-        ExternalPlayerIntentPolicy.mimeType(capture.mediaType)
-    )
 
-    val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
-    val browserPackages = buildSet {
-        context.packageManager.resolveActivity(browserProbe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName?.let(::add)
-        context.packageManager.queryIntentActivities(
+    val chooser = try {
+        val mediaIntent = Intent(Intent.ACTION_VIEW).setDataAndType(
+            mediaUri,
+            ExternalPlayerIntentPolicy.mimeType(capture.mediaType)
+        )
+        val browserProbe = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://example.com")
+        ).addCategory(Intent.CATEGORY_BROWSABLE)
+        val browserActivities = context.packageManager.queryIntentActivities(
             browserProbe,
             android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
-        ).forEach { add(it.activityInfo.packageName) }
-    }
-    val mediaActivities = context.packageManager.queryIntentActivities(
-        mediaIntent,
-        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
-    )
-    val suitablePackages = ExternalPlayerIntentPolicy.nonBrowserPackages(
-        mediaActivities.map { it.activityInfo.packageName },
-        browserPackages
-    )
-    if (suitablePackages.isEmpty()) {
-        android.widget.Toast.makeText(context, "لا يوجد مشغل وسائط مناسب مثبت لفتح هذا الرابط.", android.widget.Toast.LENGTH_LONG).show()
+        )
+        Intent.createChooser(mediaIntent, "فتح باستخدام").apply {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                val browserPackages = browserActivities.map { it.activityInfo.packageName }.toSet()
+                val excluded = browserActivities
+                    .filter {
+                        ExternalPlayerIntentPolicy.isBrowserPackage(
+                            it.activityInfo.packageName,
+                            browserPackages
+                        )
+                    }
+                    .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+                    .toTypedArray()
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
+            }
+        }
+    } catch (_: Exception) {
+        showFailure(ExternalPlayerIntentPolicy.intentBuildFailureMessage())
         return
     }
 
-    val chooser = Intent.createChooser(mediaIntent, "فتح باستخدام")
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-        val excluded = mediaActivities
-            .filter { it.activityInfo.packageName !in suitablePackages }
-            .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-            .toTypedArray()
-        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
-    }
-    runCatching { context.startActivity(chooser) }.onFailure {
-        android.widget.Toast.makeText(context, "تعذر فتح المشغل الخارجي.", android.widget.Toast.LENGTH_LONG).show()
+    try {
+        context.startActivity(chooser)
+    } catch (_: android.content.ActivityNotFoundException) {
+        showFailure(ExternalPlayerIntentPolicy.noPlayerLaunchFailureMessage())
+    } catch (_: Exception) {
+        showFailure(ExternalPlayerIntentPolicy.launchFailureMessage())
     }
 }
 
