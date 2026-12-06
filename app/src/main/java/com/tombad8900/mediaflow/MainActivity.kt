@@ -3,6 +3,9 @@ package com.tombad8900.mediaflow
 import android.content.Intent
 import android.content.Context
 import android.net.Uri
+import android.webkit.WebView
+import android.os.Handler
+import android.os.Looper
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -80,6 +83,12 @@ import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.ui.player.MediaPlayerScreen
 import androidx.compose.runtime.collectAsState
 import com.tombad8900.mediaflow.ui.sources.SourcesScreen
+import com.tombad8900.mediaflow.ui.sources.CapturedMediaRequest
+import com.tombad8900.mediaflow.ui.sources.createBrowserWebView
+import com.tombad8900.mediaflow.ui.sources.BrowserCapturedMediaHeaderCodec
+import androidx.compose.ui.draw.alpha
+import androidx.media3.datasource.HttpDataSource
+import kotlinx.coroutines.CompletableDeferred
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -448,7 +457,7 @@ private fun LibraryScreen(
         }
     }
     selectedCapture?.let { capture ->
-        SavedCapturePlaybackDialog(capture = capture, onDismiss = { selectedCapture = null })
+        SavedCapturePlaybackDialog(capture = capture, repository = repository, onDismiss = { selectedCapture = null })
     }
 }
 
@@ -633,46 +642,87 @@ private fun openSavedCaptureExternally(context: Context, capture: BrowserCapture
 }
 
 @Composable
-private fun SavedCapturePlaybackDialog(capture: BrowserCaptureEntity, onDismiss: () -> Unit) {
+private fun SavedCapturePlaybackDialog(capture: BrowserCaptureEntity, repository: MediaFlowRepository, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val headers = remember(capture.id, capture.headersJson) { savedCaptureHeaders(capture) }
-    var playbackError by remember(capture.id) { mutableStateOf<String?>(null) }
-    val player = remember(capture.id, capture.headersJson) {
+    val scope = rememberCoroutineScope()
+    var activeCapture by remember(capture.id) { mutableStateOf(capture) }
+    val headers = remember(activeCapture.id, activeCapture.headersJson) { savedCaptureHeaders(activeCapture) }
+    var playbackError by remember(activeCapture.id) { mutableStateOf<String?>(null) }
+    var refreshInProgress by remember(activeCapture.id) { mutableStateOf(false) }
+    var refreshAttempted by remember(activeCapture.id) { mutableStateOf(false) }
+    var hiddenWebView by remember { mutableStateOf<WebView?>(null) }
+    val pendingCapture = remember(capture.id) { CompletableDeferred<CapturedMediaRequest>() }
+    val player = remember(activeCapture.id, activeCapture.mediaUrl, activeCapture.headersJson) {
         val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)).build()
+        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))).build()
+    }
+    fun startRefresh() {
+        if (refreshAttempted || refreshInProgress) return
+        refreshAttempted = true
+        refreshInProgress = true
+        playbackError = "انتهت صلاحية الرابط؛ جارٍ تحديثه من صفحة المصدر."
+        scope.launch {
+            val fresh = kotlinx.coroutines.withTimeoutOrNull(15_000L) { pendingCapture.await() }
+            if (fresh != null && fresh.url.isNotBlank()) {
+                val encodedHeaders = BrowserCapturedMediaHeaderCodec.encode(fresh)
+                repository.updateBrowserCapture(activeCapture.id, fresh.host, fresh.type, fresh.url, encodedHeaders)
+                activeCapture = activeCapture.copy(host=fresh.host, mediaType=fresh.type, mediaUrl=fresh.url,
+                    headersJson=encodedHeaders, savedAt=System.currentTimeMillis())
+                playbackError = null
+            } else {
+                playbackError = "تعذر تحديث الرابط؛ سيتم فتح صفحة المصدر."
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeCapture.sourcePageUrl))) }
+            }
+            hiddenWebView?.let { view -> runCatching { view.stopLoading(); view.loadUrl("about:blank"); view.destroy() } }
+            hiddenWebView = null
+            refreshInProgress = false
+        }
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { playbackError = "تعذر تشغيل الوسيط." }
+            override fun onPlayerError(error: PlaybackException) {
+                val status = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                if (SavedCaptureRefreshPolicy.shouldRefresh(status)) startRefresh()
+                else playbackError = "تعذر تشغيل الوسيط."
+            }
         }
         player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.release()
-        }
+        onDispose { player.removeListener(listener); player.release() }
     }
-    LaunchedEffect(player, capture.mediaUrl) {
-        player.setMediaItem(MediaItem.fromUri(capture.mediaUrl))
+    LaunchedEffect(player, activeCapture.mediaUrl) {
+        player.setMediaItem(MediaItem.fromUri(activeCapture.mediaUrl))
         player.prepare()
         player.playWhenReady = true
     }
+    DisposableEffect(Unit) {
+        onDispose { hiddenWebView?.let { view -> runCatching { view.stopLoading(); view.destroy() } }; hiddenWebView = null }
+    }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+        Surface(modifier=Modifier.fillMaxWidth(), shape=RoundedCornerShape(16.dp), color=MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("مشغل MediaFlow", style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton(onClick = onDismiss) { Text("إغلاق") }
+                Row(modifier=Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+                    Text("مشغل MediaFlow", style=MaterialTheme.typography.titleMedium)
+                    OutlinedButton(onClick=onDismiss) { Text("إغلاق") }
                 }
                 Spacer(Modifier.height(8.dp))
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(230.dp),
-                    factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = true } },
-                    update = { it.player = player }
-                )
-                playbackError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                AndroidView(modifier=Modifier.fillMaxWidth().height(230.dp),
+                    factory={ vc -> PlayerView(vc).apply { this.player=player; useController=true } },
+                    update={ it.player=player })
+                if (refreshInProgress) {
+                    AndroidView(modifier=Modifier.size(1.dp).alpha(0f), factory={ vc ->
+                        createBrowserWebView(context=vc, onMediaRequest={ item ->
+                            if (item.type.equals(activeCapture.mediaType,true))
+                                Handler(Looper.getMainLooper()).post { pendingCapture.complete(item) }
+                        }, onDownload={}, onHistoryChanged={}, onMainFrameUrlChanged={}, allowAutoplay=true,
+                            onPageFinished={ view -> view.evaluateJavascript(
+                                """(function(){try{document.querySelectorAll('video,audio').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});v.click();});['.vjs-big-play-button','.plyr__control--overlaid','.jw-icon-play','.dplayer-play-icon','[data-plyr="play"]','button[aria-label*="play" i]'].forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.click();});});}catch(e){}})();""", null) }
+                        ).also { view -> hiddenWebView=view; view.loadUrl(activeCapture.sourcePageUrl) }
+                    })
+                }
+                playbackError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(6.dp))
-                Text("${capture.host} • ${capture.mediaType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${activeCapture.host} • ${activeCapture.mediaType}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

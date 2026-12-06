@@ -61,6 +61,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     suspend fun saveBrowserCapture(host: String, mediaType: String, mediaUrl: String, sourcePageUrl: String, headersJson: String): Long =
         browserCaptureDao.saveAndTrim(BrowserCaptureEntity(host = host, mediaType = mediaType, mediaUrl = mediaUrl, sourcePageUrl = sourcePageUrl, headersJson = headersJson))
 
+    suspend fun updateBrowserCapture(captureId: Long, host: String, mediaType: String, mediaUrl: String, headersJson: String) =
+        browserCaptureDao.updateById(captureId, host, mediaType, mediaUrl, headersJson, System.currentTimeMillis())
+
     suspend fun deleteBrowserCapture(captureId: Long) = browserCaptureDao.deleteById(captureId)
 
     suspend fun findFirstTitleForSource(sourceId: Long): MediaTitleEntity? =

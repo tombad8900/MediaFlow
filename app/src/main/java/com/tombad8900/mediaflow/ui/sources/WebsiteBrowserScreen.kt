@@ -548,17 +548,19 @@ private fun CapturedMediaPlaybackDialog(
     }
 }
 
-private fun createBrowserWebView(
+internal fun createBrowserWebView(
     context: android.content.Context,
     onMediaRequest: (CapturedMediaRequest) -> Unit,
     onDownload: (String) -> Unit,
     onHistoryChanged: (WebView) -> Unit,
-    onMainFrameUrlChanged: (String) -> Unit
+    onMainFrameUrlChanged: (String) -> Unit,
+    allowAutoplay: Boolean = false,
+    onPageFinished: (WebView) -> Unit = {}
 ): WebView {
     return WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = true
+        settings.mediaPlaybackRequiresUserGesture = !allowAutoplay
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.databaseEnabled = true
@@ -575,7 +577,7 @@ private fun createBrowserWebView(
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
         }
         val browserUserAgent = settings.userAgentString
-        installMediaObservation(this, browserUserAgent, onMediaRequest, onHistoryChanged, onMainFrameUrlChanged)
+        installMediaObservation(this, browserUserAgent, onMediaRequest, onHistoryChanged, onMainFrameUrlChanged, onPageFinished)
         setDownloadListener(DownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
                 onDownload(url)
@@ -670,7 +672,8 @@ private fun installMediaObservation(
     userAgentFallback: String,
     onMediaRequest: (CapturedMediaRequest) -> Unit,
     onHistoryChanged: (WebView) -> Unit,
-    onMainFrameUrlChanged: (String) -> Unit
+    onMainFrameUrlChanged: (String) -> Unit,
+    onPageFinished: (WebView) -> Unit = {}
 ) {
     val frameContexts = BrowserFrameContextRegistry()
     val pageUrlCache = BrowserPageUrlCache()
@@ -723,7 +726,10 @@ private fun installMediaObservation(
 
         override fun onPageFinished(view: WebView?, url: String?) {
             pageUrlCache.update(url)
-            if (view != null) onHistoryChanged(view)
+            if (view != null) {
+                onHistoryChanged(view)
+                onPageFinished(view)
+            }
         }
 
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
