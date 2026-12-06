@@ -86,6 +86,7 @@ internal data class CapturedMediaRequest(
     val customHeaders: Map<String, String>,
     val playlistParentUrl: String? = null,
     val qualityLabel: String? = null,
+    val playlistRole: HlsPlaylistRole? = null,
 )
 
 @Composable
@@ -119,33 +120,61 @@ fun WebsiteBrowserScreen(
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
         mainHandler.post {
-            if (item.type == "m3u8" || item.type == "mpd") segmentCounter.registerManifest(item)
-            if (segmentCounter.record(item)) {
+            val capturedItem = if (item.type == "m3u8") item.copy(
+                playlistParentUrl = item.playlistParentUrl ?: BrowserCapturedMediaPolicy.playlistParentUrl(
+                    item.frameId, item.referer, capturedMedia
+                )
+            ) else item
+            if (capturedItem.type == "m3u8" || capturedItem.type == "mpd") segmentCounter.registerManifest(capturedItem)
+            if (segmentCounter.record(capturedItem)) {
                 hiddenSegmentCount = segmentCounter.totalCount()
                 return@post
             }
-            val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+            val identity = BrowserCapturedMediaPolicy.identity(capturedItem.frameId, capturedItem.frameUrl ?: capturedItem.referer, capturedItem.url)
             val index = capturedMedia.indexOfFirst { existing ->
                 BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == identity
             }
-            if (index >= 0) capturedMedia[index] = item.copy(
-                playlistParentUrl = item.playlistParentUrl ?: capturedMedia[index].playlistParentUrl
-            ) else capturedMedia.add(item)
-            if (item.type == "m3u8" && index < 0) {
+            if (index >= 0) capturedMedia[index] = capturedItem.copy(
+                playlistParentUrl = capturedItem.playlistParentUrl ?: capturedMedia[index].playlistParentUrl
+            ) else capturedMedia.add(capturedItem)
+            if (capturedItem.type == "m3u8" && index < 0) {
                 Thread {
-                    val variants = BrowserHlsManifestParser.parse(item.url, BrowserHlsManifestLoader.fetch(item).orEmpty())
-                    val capturedVariants = variants.mapNotNull { variant -> runCatching {
-                        val uri = URI(variant.url)
-                        item.copy(host = uri.host ?: item.host, url = variant.url, playlistParentUrl = item.url, qualityLabel = variant.label)
-                    }.getOrNull() }
-                    if (capturedVariants.isNotEmpty()) mainHandler.post {
-                        capturedVariants.forEach { variant ->
-                            val id = BrowserCapturedMediaPolicy.identity(variant.frameId, variant.frameUrl ?: variant.referer, variant.url)
-                            val found = capturedMedia.indexOfFirst { old ->
-                                BrowserCapturedMediaPolicy.identity(old.frameId, old.frameUrl ?: old.referer, old.url) == id
+                    // Fetch each captured playlist once with its original playback headers.
+                    val manifestText = BrowserHlsManifestLoader.fetch(capturedItem)
+                    val manifest = manifestText?.let { BrowserHlsManifestParser.parseManifest(capturedItem.url, it) }
+                    if (manifest != null) mainHandler.post {
+                        val itemId = BrowserCapturedMediaPolicy.identity(capturedItem.frameId, capturedItem.frameUrl ?: capturedItem.referer, capturedItem.url)
+                        val currentIndex = capturedMedia.indexOfFirst { current ->
+                            BrowserCapturedMediaPolicy.identity(current.frameId, current.frameUrl ?: current.referer, current.url) == itemId
+                        }
+                        if (currentIndex >= 0) {
+                            val current = capturedMedia[currentIndex]
+                            capturedMedia[currentIndex] = current.copy(
+                                playlistRole = when {
+                                    current.playlistParentUrl != null -> HlsPlaylistRole.CHILD
+                                    manifest.isMaster -> HlsPlaylistRole.MASTER
+                                    else -> HlsPlaylistRole.MEDIA
+                                }
+                            )
+                        }
+                        val referencedPlaylists = manifest.children.mapNotNull { child -> runCatching {
+                            val uri = URI(child.url)
+                            capturedItem.copy(host = uri.host ?: capturedItem.host, url = child.url,
+                                playlistParentUrl = capturedItem.url, qualityLabel = child.label,
+                                playlistRole = HlsPlaylistRole.CHILD)
+                        }.getOrNull() }
+                        referencedPlaylists.forEach { child ->
+                            val childId = BrowserCapturedMediaPolicy.identity(child.frameId, child.frameUrl ?: child.referer, child.url)
+                            val found = capturedMedia.indexOfFirst { existing ->
+                                BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == childId
                             }
-                            if (found >= 0) capturedMedia[found] = variant else capturedMedia.add(variant)
-                            segmentCounter.registerManifest(variant)
+                            if (found >= 0) {
+                                val existing = capturedMedia[found]
+                                capturedMedia[found] = existing.copy(playlistParentUrl = child.playlistParentUrl,
+                                    qualityLabel = existing.qualityLabel ?: child.qualityLabel,
+                                    playlistRole = HlsPlaylistRole.CHILD)
+                            } else capturedMedia.add(child)
+                            segmentCounter.registerManifest(child)
                         }
                     }
                 }.start()

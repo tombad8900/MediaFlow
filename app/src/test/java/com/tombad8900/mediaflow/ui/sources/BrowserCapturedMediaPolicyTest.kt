@@ -266,4 +266,57 @@ low.m3u8
         assertTrue(BrowserNavigationPolicy.shouldBlockMainFrameNavigation("https://www.example.com/a", "https://ad.test", false))
         assertFalse(BrowserNavigationPolicy.shouldBlockMainFrameNavigation("https://www.example.com/a", "https://ad.test", true))
     }
+    @Test fun masterPlaylistIsTheOnlyPlayItemAndIncludesVariantAndAudioRenditions() {
+        val url = "https://cdn.example/live/master.m3u8"
+        val parsed = BrowserHlsManifestParser.parseManifest(url, """#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",URI="audio/en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,AUDIO="audio"
+720p/index.m3u8
+""")
+        assertTrue(parsed.isMaster)
+        assertEquals(listOf(HlsVariant("https://cdn.example/live/audio/en.m3u8", "Audio: English"),
+            HlsVariant("https://cdn.example/live/720p/index.m3u8", "720p")), parsed.children)
+        val master = CapturedMediaRequest(host="cdn.example", url=url, type="m3u8", referer="https://site.example/watch",
+            userAgent="", cookies="", origin="", frameId="frame-a", frameIsMainFrame=false, parentFrameId=null,
+            frameUrl="https://site.example/watch", frameOrigin="https://site.example", customHeaders=emptyMap(),
+            playlistRole=HlsPlaylistRole.MASTER)
+        val children = parsed.children.map { child -> master.copy(url=child.url, playlistParentUrl=url,
+            qualityLabel=child.label, playlistRole=HlsPlaylistRole.CHILD) }
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(master) + children)
+        assertEquals(1, groups.size)
+        assertEquals(url, groups.single().master.url)
+        assertEquals(2, groups.single().variants.size)
+    }
+
+    @Test fun unlistedMediaPlaylistRemainsPlayableAfterHigherPriorityItems() {
+        val page = "https://site.example/watch"
+        val mediaUrl = "https://cdn.example/live/standalone.m3u8"
+        val parsed = BrowserHlsManifestParser.parseManifest(mediaUrl, "#EXTM3U\n#EXTINF:6,\nsegment.ts")
+        assertFalse(parsed.isMaster)
+        val media = CapturedMediaRequest(host="cdn.example", url=mediaUrl,
+            type="m3u8", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap(), playlistRole=HlsPlaylistRole.MEDIA)
+        val direct = media.copy(url="https://cdn.example/trailer.mp4", type="mp4", playlistRole=null)
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(media, direct))
+        assertEquals(listOf(direct.url, media.url), groups.map { it.master.url })
+        assertEquals(2, groups.size)
+    }
+
+    @Test fun linkedMediaPlaylistIsHiddenUnderItsCapturedMaster() {
+        val page = "https://site.example/watch"
+        val master = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/master.m3u8",
+            type="m3u8", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap(), playlistRole=HlsPlaylistRole.MASTER)
+        val linkedParent = BrowserCapturedMediaPolicy.playlistParentUrl("frame-a", master.url, listOf(master))
+        assertEquals(master.url, linkedParent)
+        val linked = master.copy(url="https://cdn.example/audio.m3u8", playlistParentUrl=linkedParent,
+            playlistRole=HlsPlaylistRole.CHILD)
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(linked, master))
+        assertEquals(1, groups.size)
+        assertEquals(master.url, groups.single().master.url)
+        assertEquals(listOf(linked.url), groups.single().variants.map { it.url })
+    }
+
 }

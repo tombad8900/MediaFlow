@@ -121,6 +121,9 @@ internal object BrowserCapturedMediaPolicy {
                 parentManifestFor(child, manifests) === master
             }.distinctBy(::id)
             CapturedMediaGroup(master, variants, segments)
+        }.sortedBy { group ->
+            if (group.master.type == "m3u8" && group.master.playlistRole == HlsPlaylistRole.MEDIA &&
+                group.master.playlistParentUrl == null) 1 else 0
         }
     }
 
@@ -227,29 +230,61 @@ internal object CapturedMediaExportFormatter {
 }
 
 
+internal enum class HlsPlaylistRole { MASTER, MEDIA, CHILD }
+
 internal data class HlsVariant(val url: String, val label: String)
+internal data class HlsManifestInfo(val isMaster: Boolean, val children: List<HlsVariant>)
 
 internal object BrowserHlsManifestParser {
-    fun parse(masterUrl: String, manifest: String): List<HlsVariant> {
-        val base = runCatching { URI(masterUrl) }.getOrNull() ?: return emptyList()
-        val variants = mutableListOf<HlsVariant>()
-        var attributes: String? = null
-        for (line in manifest.lineSequence().map(String::trim)) {
-            if (line.startsWith("#EXT-X-STREAM-INF:", true)) attributes = line.substringAfter(':')
-            else if (line.isNotEmpty() && !line.startsWith("#") && attributes != null) {
-                val resolved = runCatching { base.resolve(line).toASCIIString() }.getOrNull()
-                if (resolved != null) {
-                    val info = attributes.orEmpty()
-                    val resolution = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.let { "${it}p" }
-                    val name = Regex("""NAME="([^"]+)"""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)
-                        ?.takeUnless { it.matches(Regex("""\d+""")) }
-                    val bandwidth = Regex("""(?:AVERAGE-)?BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.toLongOrNull()?.let { "${it / 1000} kbps" }
-                    variants += HlsVariant(resolved, resolution ?: name ?: bandwidth ?: "HLS")
+    fun parse(masterUrl: String, manifest: String): List<HlsVariant> = parseManifest(masterUrl, manifest).children
+
+    fun parseManifest(masterUrl: String, manifest: String): HlsManifestInfo {
+        val base = runCatching { URI(masterUrl) }.getOrNull() ?: return HlsManifestInfo(false, emptyList())
+        val lines = manifest.lineSequence().map(String::trim).toList()
+        val isMaster = lines.any { it.startsWith("#EXT-X-STREAM-INF:", true) }
+        val children = mutableListOf<HlsVariant>()
+        var streamAttributes: String? = null
+
+        fun attribute(attributes: String, name: String): String? {
+            val match = Regex("""(?:^|,)\s*${Regex.escape(name)}=(?:"([^"]*)"|([^,]*))""", RegexOption.IGNORE_CASE)
+                .find(attributes) ?: return null
+            return match.groups[1]?.value ?: match.groups[2]?.value?.trim()
+        }
+        fun addReference(reference: String, label: String) {
+            val resolved = runCatching { base.resolve(reference).toASCIIString() }.getOrNull() ?: return
+            children += HlsVariant(resolved, label)
+        }
+        for (line in lines) {
+            when {
+                line.startsWith("#EXT-X-STREAM-INF:", true) -> streamAttributes = line.substringAfter(':')
+                line.startsWith("#EXT-X-MEDIA:", true) -> {
+                    val attributes = line.substringAfter(':')
+                    val uri = attribute(attributes, "URI")
+                    if (uri != null) {
+                        val type = attribute(attributes, "TYPE").orEmpty()
+                        val name = attribute(attributes, "NAME")
+                        val label = when (type.uppercase(Locale.ROOT)) {
+                            "AUDIO" -> "Audio: ${name ?: "Rendition"}"
+                            "VIDEO" -> "Video: ${name ?: "Rendition"}"
+                            "SUBTITLES" -> "Subtitles: ${name ?: "Rendition"}"
+                            else -> name ?: type.ifBlank { "HLS" }
+                        }
+                        addReference(uri, label)
+                    }
                 }
-                attributes = null
+                line.isNotEmpty() && !line.startsWith("#") && streamAttributes != null -> {
+                    val info = streamAttributes.orEmpty()
+                    val resolution = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(info)?.groupValues?.get(1)?.let { "${it}p" }
+                    val name = attribute(info, "NAME")?.takeUnless { it.matches(Regex("""\d+""")) }
+                    val bandwidth = Regex("""(?:AVERAGE-)?BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(info)?.groupValues?.get(1)?.toLongOrNull()?.let { "${it / 1000} kbps" }
+                    addReference(line, resolution ?: name ?: bandwidth ?: "HLS")
+                    streamAttributes = null
+                }
             }
         }
-        return variants.distinctBy { it.url }.take(20)
+        return HlsManifestInfo(isMaster, children.distinctBy { it.url }.take(20))
     }
 }
 
