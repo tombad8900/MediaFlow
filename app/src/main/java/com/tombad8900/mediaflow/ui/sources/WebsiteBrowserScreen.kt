@@ -1,6 +1,8 @@
 package com.tombad8900.mediaflow.ui.sources
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -78,6 +80,7 @@ internal data class CapturedMediaRequest(
     val frameOrigin: String?,
     val customHeaders: Map<String, String>,
     val playlistParentUrl: String? = null,
+    val qualityLabel: String? = null,
 )
 
 @Composable
@@ -91,47 +94,61 @@ fun WebsiteBrowserScreen(
     var currentUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var browserView by remember { mutableStateOf<WebView?>(null) }
-    var popupView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
-    var capturedPanelExpanded by rememberSaveable { mutableStateOf(true) }
+    var capturedPanelExpanded by rememberSaveable { mutableStateOf(false) }
     var expandedCapturedMediaId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+
+    fun refreshHistory(view: WebView?) {
+        canGoBack = view?.canGoBack() == true
+        canGoForward = view?.canGoForward() == true
+    }
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
         if (BrowserCapturedMediaPolicy.isListable(item.type)) mainHandler.post {
-            val normalizedUrl = BrowserCapturedMediaPolicy.normalizedUrl(item.url)
-            val parentPlaylist = if (item.type == "m3u8") {
-                BrowserCapturedMediaPolicy.playlistParentUrl(item.frameId, item.referer, capturedMedia)
-            } else null
-            val updated = item.copy(playlistParentUrl = parentPlaylist)
             val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
-            val existingIndex = capturedMedia.indexOfFirst { existing ->
+            val index = capturedMedia.indexOfFirst { existing ->
                 BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == identity
             }
-            if (existingIndex >= 0) {
-                val previous = capturedMedia[existingIndex]
-                capturedMedia[existingIndex] = updated.copy(
-                    playlistParentUrl = updated.playlistParentUrl ?: previous.playlistParentUrl
-                )
-            } else capturedMedia.add(updated)
-            if (normalizedUrl != null && item.type == "m3u8") {
-                capturedMedia.indices.forEach { index ->
-                    val child = capturedMedia[index]
-                    if (child.frameId == item.frameId && child.type == "m3u8" &&
-                        BrowserCapturedMediaPolicy.normalizedUrl(child.referer) == normalizedUrl
-                    ) capturedMedia[index] = child.copy(playlistParentUrl = item.url)
-                }
+            if (index >= 0) capturedMedia[index] = item.copy(
+                playlistParentUrl = item.playlistParentUrl ?: capturedMedia[index].playlistParentUrl
+            ) else capturedMedia.add(item)
+            if (item.type == "m3u8" && index < 0) {
+                Thread {
+                    val variants = BrowserHlsManifestParser.parse(item.url, BrowserHlsManifestLoader.fetch(item).orEmpty())
+                    val capturedVariants = variants.mapNotNull { variant -> runCatching {
+                        val uri = URI(variant.url)
+                        item.copy(host = uri.host ?: item.host, url = variant.url, playlistParentUrl = item.url, qualityLabel = variant.label)
+                    }.getOrNull() }
+                    if (capturedVariants.isNotEmpty()) mainHandler.post {
+                        capturedVariants.forEach { variant ->
+                            val id = BrowserCapturedMediaPolicy.identity(variant.frameId, variant.frameUrl ?: variant.referer, variant.url)
+                            val found = capturedMedia.indexOfFirst { old ->
+                                BrowserCapturedMediaPolicy.identity(old.frameId, old.frameUrl ?: old.referer, old.url) == id
+                            }
+                            if (found >= 0) capturedMedia[found] = variant else capturedMedia.add(variant)
+                        }
+                    }
+                }.start()
             }
         }
     }
 
+    BackHandler {
+        val view = browserView
+        if (view?.canGoBack() == true) {
+            view.goBack()
+            refreshHistory(view)
+        } else onBack()
+    }
+
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { popupView?.stopLoading(); popupView?.destroy() }
-            runCatching { browserView?.stopLoading(); browserView?.destroy() }
-        }
+        onDispose { runCatching { browserView?.stopLoading(); browserView?.destroy() } }
     }
 
     Surface(
@@ -161,10 +178,20 @@ fun WebsiteBrowserScreen(
                         } else {
                             address = normalized
                             currentUrl = normalized
+                            browserView?.let { view ->
+                                view.tag = normalized
+                                view.loadUrl(normalized)
+                                refreshHistory(view)
+                            }
                             error = null
                         }
                     }
                 ) { Text("فتح") }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { browserView?.let { it.goBack(); refreshHistory(it) } }, enabled = canGoBack) { Text("رجوع") }
+                OutlinedButton(onClick = { browserView?.let { it.goForward(); refreshHistory(it) } }, enabled = canGoForward) { Text("تقدم") }
+                OutlinedButton(onClick = { browserView?.reload() }, enabled = browserView != null) { Text("تحديث") }
             }
             error?.let {
                 Spacer(Modifier.height(6.dp))
@@ -184,17 +211,8 @@ fun WebsiteBrowserScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "الوسائط الملتقطة",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    "${capturedGroups.size} عنصر",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text("الوسائط الملتقطة • ${capturedGroups.size} عنصر",
+                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             TextButton(onClick = { capturedPanelExpanded = !capturedPanelExpanded }) {
                                 Text(if (capturedPanelExpanded) "إخفاء" else "عرض")
                             }
@@ -204,7 +222,7 @@ fun WebsiteBrowserScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 360.dp)
+                                    .heightIn(max = screenHeight * 0.4f)
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
@@ -240,8 +258,11 @@ fun WebsiteBrowserScreen(
                                                     Text("خيارات الجودة", style = MaterialTheme.typography.labelMedium)
                                                     group.variants.forEach { variant ->
                                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                                            TextButton(onClick = { selectedCapturedMedia = variant }) { Text(BrowserCapturedMediaPolicy.playlistLabel(variant.url)) }
-                                                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }) { Text("نسخ") }
+                                                            Text(variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url))
+                                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                                Button(onClick = { selectedCapturedMedia = variant }) { Text("شغّل") }
+                                                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }) { Text("نسخ") }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -297,12 +318,12 @@ fun WebsiteBrowserScreen(
                 }
             } else {
                 AndroidView(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().heightIn(min = 180.dp),
                     factory = { viewContext ->
                         createBrowserWebView(
                             context = viewContext,
-                            onPopupCreated = { popupView = it },
                             onMediaRequest = onMediaRequest,
+                            onHistoryChanged = { view -> refreshHistory(view) },
                             onDownload = { url ->
                                 val host = runCatching { URI(url).host }.getOrNull() ?: "unknown"
                                 onDiagnostic("بدء تنزيل من المتصفح", "host=$host; action=android_view")
@@ -316,38 +337,17 @@ fun WebsiteBrowserScreen(
                             browserView = it
                             it.tag = page
                             it.loadUrl(page)
+                            refreshHistory(it)
                         }
                     },
                     update = { view ->
                         if (view.tag != page) {
                             view.tag = page
                             view.loadUrl(page)
+                            refreshHistory(view)
                         }
                     }
                 )
-            }
-        }
-    }
-
-    popupView?.let { popup ->
-        Dialog(onDismissRequest = {
-            runCatching { popup.stopLoading(); popup.destroy() }
-            popupView = null
-        }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().height(560.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Column(Modifier.fillMaxSize().padding(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        OutlinedButton(onClick = {
-                            runCatching { popup.stopLoading(); popup.destroy() }
-                            popupView = null
-                        }) { Text("إغلاق النافذة") }
-                    }
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { popup }, update = {})
-                }
             }
         }
     }
@@ -446,9 +446,9 @@ private fun CapturedMediaPlaybackDialog(
 
 private fun createBrowserWebView(
     context: android.content.Context,
-    onPopupCreated: (WebView) -> Unit,
     onMediaRequest: (CapturedMediaRequest) -> Unit,
-    onDownload: (String) -> Unit
+    onDownload: (String) -> Unit,
+    onHistoryChanged: (WebView) -> Unit
 ): WebView {
     return WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -464,38 +464,13 @@ private fun createBrowserWebView(
         settings.useWideViewPort = true
         settings.loadsImagesAutomatically = true
         settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setSupportMultipleWindows(true)
-
         webChromeClient = object : WebChromeClient() {
-            override fun onCreateWindow(
-                view: WebView?,
-                isDialog: Boolean,
-                isUserGesture: Boolean,
-                resultMsg: android.os.Message?
-            ): Boolean {
-                val message = resultMsg ?: return false
-                val popup = WebView(context)
-                popup.settings.javaScriptEnabled = true
-                popup.settings.domStorageEnabled = true
-                popup.settings.mediaPlaybackRequiresUserGesture = true
-                popup.settings.allowFileAccess = false
-                popup.settings.allowContentAccess = false
-                popup.settings.databaseEnabled = true
-                popup.settings.javaScriptCanOpenWindowsAutomatically = true
-                popup.settings.setSupportMultipleWindows(true)
-                val popupUserAgent = popup.settings.userAgentString
-                popup.webChromeClient = this
-                installMediaObservation(popup, popupUserAgent, onMediaRequest)
-                val transport = message.obj as? WebView.WebViewTransport ?: return false
-                transport.webView = popup
-                onPopupCreated(popup)
-                message.sendToTarget()
-                return true
-            }
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
         }
         val browserUserAgent = settings.userAgentString
-        installMediaObservation(this, browserUserAgent, onMediaRequest)
+        installMediaObservation(this, browserUserAgent, onMediaRequest, onHistoryChanged)
         setDownloadListener(DownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
                 onDownload(url)
@@ -553,7 +528,8 @@ private const val BROWSER_FRAME_OBSERVER = """
 private fun installMediaObservation(
     webView: WebView,
     userAgentFallback: String,
-    onMediaRequest: (CapturedMediaRequest) -> Unit
+    onMediaRequest: (CapturedMediaRequest) -> Unit,
+    onHistoryChanged: (WebView) -> Unit
 ) {
     val frameContexts = BrowserFrameContextRegistry()
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
@@ -587,10 +563,18 @@ private fun installMediaObservation(
     }
 
     webView.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView?, url: String?) {
+            if (view != null) onHistoryChanged(view)
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val uri = request?.url ?: return true
             val scheme = uri.scheme?.lowercase()
-            return scheme != "http" && scheme != "https"
+            if (scheme != "http" && scheme != "https") return true
+            if (request.isForMainFrame && BrowserNavigationPolicy.shouldBlockMainFrameNavigation(
+                    view?.url.orEmpty(), uri.toString(), request.hasGesture()
+                )) return true
+            return false
         }
 
         override fun shouldInterceptRequest(

@@ -85,3 +85,78 @@ internal object CapturedMediaExportFormatter {
     private fun shellAnsiQuote(value: String): String =
         "$'" + value.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "'"
 }
+
+
+internal data class HlsVariant(val url: String, val label: String)
+
+internal object BrowserHlsManifestParser {
+    fun parse(masterUrl: String, manifest: String): List<HlsVariant> {
+        val base = runCatching { URI(masterUrl) }.getOrNull() ?: return emptyList()
+        val variants = mutableListOf<HlsVariant>()
+        var attributes: String? = null
+        for (line in manifest.lineSequence().map(String::trim)) {
+            if (line.startsWith("#EXT-X-STREAM-INF:", true)) attributes = line.substringAfter(':')
+            else if (line.isNotEmpty() && !line.startsWith("#") && attributes != null) {
+                val resolved = runCatching { base.resolve(line).toASCIIString() }.getOrNull()
+                if (resolved != null) {
+                    val info = attributes.orEmpty()
+                    val resolution = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.let { "${it}p" }
+                    val name = Regex("""NAME="([^"]+)"""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)
+                    val bandwidth = Regex("""(?:AVERAGE-)?BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.toLongOrNull()?.let { "${it / 1000} kbps" }
+                    variants += HlsVariant(resolved, name ?: resolution ?: bandwidth ?: "HLS")
+                }
+                attributes = null
+            }
+        }
+        return variants.distinctBy { it.url }.take(20)
+    }
+}
+
+internal object BrowserHlsManifestLoader {
+    fun fetch(media: CapturedMediaRequest): String? {
+        val connection = runCatching { java.net.URL(media.url).openConnection() as? java.net.HttpURLConnection }.getOrNull() ?: return null
+        return try {
+            connection.connectTimeout = 6000
+            connection.readTimeout = 6000
+            connection.instanceFollowRedirects = true
+            media.referer.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Referer", it) }
+            media.origin.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Origin", it) }
+            media.userAgent.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("User-Agent", it) }
+            media.cookies.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Cookie", it) }
+            media.customHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.use { input ->
+                val out = StringBuilder()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (total < 512 * 1024) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, 512 * 1024 - total))
+                    if (count < 0) break
+                    out.append(String(buffer, 0, count, Charsets.UTF_8))
+                    total += count
+                }
+                out.toString()
+            }
+        } catch (_: Exception) { null } finally { connection.disconnect() }
+    }
+}
+
+internal object BrowserNavigationPolicy {
+    private val multiLabelSuffixes = setOf("co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.au", "co.nz", "com.br", "com.mx", "co.jp", "co.kr", "com.sg", "co.in")
+    fun normalizeUrl(value: String): String? = WebsiteUrlNormalizer.normalize(value)
+    fun registrableDomain(value: String): String? {
+        val host = runCatching { URI(value).host?.lowercase(Locale.ROOT)?.trimEnd('.') }.getOrNull() ?: return null
+        if (host.isBlank()) return null
+        if (host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) || ':' in host || host == "localhost") return host
+        val labels = host.split('.').filter(String::isNotBlank)
+        if (labels.size < 2) return host
+        val suffix = labels.takeLast(2).joinToString(".")
+        return labels.takeLast(if (suffix in multiLabelSuffixes) minOf(3, labels.size) else 2).joinToString(".")
+    }
+    fun shouldBlockMainFrameNavigation(currentUrl: String, targetUrl: String, hasGesture: Boolean): Boolean {
+        if (hasGesture) return false
+        val current = registrableDomain(currentUrl) ?: return false
+        val target = registrableDomain(targetUrl) ?: return true
+        return current != target
+    }
+}

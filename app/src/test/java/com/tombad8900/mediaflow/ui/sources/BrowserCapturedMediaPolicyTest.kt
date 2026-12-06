@@ -75,4 +75,37 @@ class BrowserCapturedMediaPolicyTest {
         assertTrue(result.contains("ffplay -headers"))
         assertTrue(result.contains("External players vary"))
     }
+
+    @Test fun parsesMasterManifestVariantsAndResolvesRelativePaths() {
+        assertEquals(listOf(HlsVariant("https://cdn.example/live/720.m3u8", "720p"),
+            HlsVariant("https://cdn.example/480.m3u8", "480p")),
+            BrowserHlsManifestParser.parse("https://cdn.example/live/master.m3u8",
+                """#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720
+720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480
+../480.m3u8
+"""))
+    }
+
+    @Test fun ignoresSegmentsAndDeduplicatesHlsVariantUris() {
+        val parsed = BrowserHlsManifestParser.parse("https://cdn.example/master.m3u8",
+            """#EXTM3U
+#EXTINF:5,
+segment.ts
+#EXT-X-STREAM-INF:BANDWIDTH=1000000
+low.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1000000
+low.m3u8
+""")
+        assertEquals(1, parsed.size)
+    }
+
+    @Test fun normalizesEnteredUrlAndChecksRegistrableDomainsAndGestures() {
+        assertEquals("https://example.com/watch", BrowserNavigationPolicy.normalizeUrl("example.com/watch"))
+        assertEquals("example.co.uk", BrowserNavigationPolicy.registrableDomain("https://cdn.example.co.uk/a"))
+        assertFalse(BrowserNavigationPolicy.shouldBlockMainFrameNavigation("https://www.example.com/a", "https://ads.example.com", false))
+        assertTrue(BrowserNavigationPolicy.shouldBlockMainFrameNavigation("https://www.example.com/a", "https://ad.test", false))
+        assertFalse(BrowserNavigationPolicy.shouldBlockMainFrameNavigation("https://www.example.com/a", "https://ad.test", true))
+    }
 }

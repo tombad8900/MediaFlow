@@ -335,3 +335,13 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Type/API review: `java.net.URI.path` is used for Java URI path access; `android.net.Uri.parse` remains the Android URI parser for the download Intent. No Java URI `lastPathSegment` calls remain.
 - CI: pending for this commit; no success claim until a final workflow conclusion and artifact publication are observed.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3c: browser navigation, bounded capture panel, and HLS qualities
+
+- Status: جاري — implementation prepared on `chatgpt/webhook-mediaflow-batch1`; CI pending.
+- Confirmed causes: HLS child association depended on Referer matching the master URL; capture panel defaulted expanded with a fixed 360dp cap; popup WebViews were created; hardware Back did not use WebView history; Open did not call loadUrl on every tap; browser history controls were absent.
+- Changes: fetch master manifests with captured headers and parse/resolve EXT-X-STREAM-INF variants; collapse the panel by default with a 40% screen-height cap and independent scrolling; deny popups and block cross-registrable-domain main-frame navigations without user gesture; use WebView history for Back; force loadUrl on every Open; add Back/Forward/Refresh controls.
+- Tests: HLS relative URI/quality parsing and deduplication; URL normalization, registrable-domain and gesture policy.
+- Constraints retained: unredacted Copy, Play on every captured item, no protection detection, no signing-key/token-renewal work, no merge to main.
+- Complete: No.
