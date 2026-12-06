@@ -58,4 +58,4 @@ class BrowserCapturedMediaHeaderCodecTest {
         assertEquals("CHILD", metadata.getString("playlistRole"))
         assertEquals("kept", saved.getString("X-Playback"))
     }
-
+}

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tombad8900.mediaflow.data.MediaFlowDatabase
+import com.tombad8900.mediaflow.SavedMediaLoopbackRelay
 import com.tombad8900.mediaflow.BuildConfig
 import com.tombad8900.mediaflow.data.MediaFlowRepository
 import com.tombad8900.mediaflow.data.entity.BrowserCaptureEntity
@@ -160,6 +161,11 @@ class MainActivity : ComponentActivity() {
             callbackRegistered = false
         }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        SavedMediaLoopbackRelay.stop()
+        super.onDestroy()
     }
 
     private fun refreshNetworkState() {
@@ -615,7 +621,9 @@ private fun savedCaptureCopyText(capture: BrowserCaptureEntity): String {
 
 private fun openSavedCaptureExternally(context: Context, capture: BrowserCaptureEntity) {
     val headers = savedCaptureHeaders(capture)
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(capture.mediaUrl))
+    val mediaUri = runCatching { SavedMediaLoopbackRelay.start(capture.mediaUrl, headers) }
+        .getOrElse { Uri.parse(capture.mediaUrl) }
+    val intent = Intent(Intent.ACTION_VIEW, mediaUri)
     headers["User-Agent"]?.let { intent.putExtra(":http-user-agent", it) }
     headers["Referer"]?.let { intent.putExtra(":http-referrer", it) }
     headers["Cookie"]?.let { intent.putExtra(":http-cookie", it) }

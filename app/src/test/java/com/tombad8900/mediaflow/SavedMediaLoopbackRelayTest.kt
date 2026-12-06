@@ -1,0 +1,79 @@
+package com.tombad8900.mediaflow
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.net.InetAddress
+import java.net.URI
+
+class SavedMediaLoopbackRelayTest {
+    @Test fun rewritesVariantSegmentAndKeyUrisAndKeepsTags() {
+        val playlist = """#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-STREAM-INF:BANDWIDTH=900000
+720/index.m3u8?sig=child
+#EXT-X-KEY:METHOD=AES-128,URI="keys/key.bin?token=secret"
+#EXT-X-MAP:URI="../init.mp4"
+segment001.ts
+"""
+        val targets = mutableListOf<String>()
+        val result = HlsPlaylistRewriter.rewrite(playlist, URI("https://cdn.example/root/master.m3u8"),
+            { targets += it.toASCIIString(); "id" + targets.size },
+            { id -> "http://127.0.0.1:43210/s/session/" + id })
+        assertTrue(result.contains("#EXT-X-STREAM-INF:BANDWIDTH=900000"))
+        assertTrue(result.contains("id2"))
+        assertEquals(listOf(
+            "https://cdn.example/root/720/index.m3u8?sig=child",
+            "https://cdn.example/root/keys/key.bin?token=secret",
+            "https://cdn.example/init.mp4",
+            "https://cdn.example/root/segment001.ts"
+        ), targets)
+    }
+
+    @Test fun forwardsSavedHeadersAndRangeButBlocksHopByHopHeaders() {
+        val result = RelayRequestPolicy.headers(mapOf(
+            "Referer" to "https://site.example/watch", "Origin" to "https://site.example",
+            "User-Agent" to "MediaFlow", "Cookie" to "sid=secret", "X-Playback" to "yes",
+            "Host" to "127.0.0.1", "Connection" to "close", "Proxy-Authorization" to "bad"
+        ), "bytes=0-1023")
+        assertEquals("https://site.example/watch", result["Referer"])
+        assertEquals("https://site.example", result["Origin"])
+        assertEquals("MediaFlow", result["User-Agent"])
+        assertEquals("sid=secret", result["Cookie"])
+        assertEquals("yes", result["X-Playback"])
+        assertEquals("bytes=0-1023", result["Range"])
+        assertFalse(result.keys.any { it.equals("Host", true) || it.equals("Connection", true) || it.equals("Proxy-Authorization", true) })
+    }
+
+    @Test fun onlyOpaqueRegisteredResourceIdsAreAuthorized() {
+        val session = SavedMediaLoopbackRelay.Session("https://media.example/master.m3u8", emptyMap(), 1000L,
+            dns = object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByName("203.0.113.10"))
+            })
+        val id = session.authorizeForTest("https://cdn.example/segment.ts")
+        assertTrue(session.isAuthorizedForTest(id))
+        assertFalse(session.isAuthorizedForTest("segment.ts"))
+        assertFalse(id.contains("cdn.example"))
+        session.stop()
+    }
+
+    @Test fun idleTimeoutClosesLoopbackListener() {
+        val session = SavedMediaLoopbackRelay.Session("https://media.example/video.mp4", emptyMap(), 100L)
+        session.start()
+        assertTrue(session.isRunning())
+        Thread.sleep(500L)
+        assertFalse(session.isRunning())
+    }
+
+    @Test fun redactsTokensAndSignatures() {
+        val redacted = RelayRequestPolicy.redact("https://cdn.example/a.m3u8?token=abc&quality=720&X-Amz-Signature=xyz")
+        assertEquals("https://cdn.example/a.m3u8?token=REDACTED&quality=720&X-Amz-Signature=REDACTED", redacted)
+        assertFalse(redacted.contains("abc"))
+        assertFalse(redacted.contains("xyz"))
+    }
+
+    @Test fun rejectsFileAndLocalhostUrls() {
+        assertFalse(runCatching { RelayUrlPolicy.requireHttpUrl("file:///etc/passwd") }.isSuccess)
+        assertFalse(runCatching { RelayUrlPolicy.requireHttpUrl("http://localhost/admin") }.isSuccess)
+    }
+}
