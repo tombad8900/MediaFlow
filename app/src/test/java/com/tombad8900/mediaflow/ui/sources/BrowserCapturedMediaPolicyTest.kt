@@ -32,19 +32,36 @@ class BrowserCapturedMediaPolicyTest {
         assertTrue(BrowserCapturedMediaPolicy.isListable("mp4"))
     }
 
-    @Test fun navigationControlsAreHiddenForSingleItemAndShownForMultipleItems() {
-        assertFalse(BrowserPlayerNavigationPolicy.showNavigationControls(1))
-        assertTrue(BrowserPlayerNavigationPolicy.showNavigationControls(2))
-        assertTrue(BrowserPlayerNavigationPolicy.showNavigationControls(5))
+    @Test fun foldsChildAndVariantPlaylistsIntoTheirMasterUsingNormalizedUrlsAndFrameIdentity() {
+        val master = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/master.m3u8?token=rotated",
+            type="m3u8", referer="https://site.example/watch", userAgent="", cookies="", origin="",
+            frameId="frame-a", frameIsMainFrame=false, parentFrameId=null, frameUrl="https://site.example/watch",
+            frameOrigin="https://site.example", customHeaders=emptyMap())
+        val variant = master.copy(url="https://cdn.example/720p.m3u8?token=variant",
+            referer="https://cdn.example/master.m3u8?token=old",
+            playlistParentUrl="https://cdn.example/master.m3u8?token=old")
+        val unrelated = master.copy(frameId="frame-b", url="https://cdn.example/other.m3u8")
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(master, variant, unrelated))
+        assertEquals(2, groups.size)
+        assertEquals(master.url, groups.first().master.url)
+        assertEquals(listOf(variant.url), groups.first().variants.map { it.url })
+        assertTrue(groups.last().variants.isEmpty())
+    }
+
+    @Test fun expandedDetailsIdentitySurvivesRotatingQueryTokens() {
+        val first = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=first")
+        val refreshed = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=second")
+        assertEquals(first, refreshed)
     }
 
     @Test fun exportContainsPlaybackHeadersAndReadyFfplayCommand() {
         val media = CapturedMediaRequest(
-            host="cdn.example", url="https://cdn.example/live.m3u8", type="m3u8",
+            host="cdn.example", url="https://cdn.example/live.m3u8?token=url-secret", type="m3u8",
             referer="https://site.example/watch", userAgent="MediaFlow Test", cookies="sid=abc",
             origin="https://site.example", frameId="frame-1", frameIsMainFrame=false,
             parentFrameId="frame-0", frameUrl="https://embed.example/player",
-            frameOrigin="https://embed.example", customHeaders=mapOf("X-Playback-Mode" to "hls")
+            frameOrigin="https://embed.example", customHeaders=mapOf("X-Playback-Mode" to "hls",
+                "X-MB-Token" to "header-token-raw", "Authorization" to "Bearer authorization-raw")
         )
         val result = CapturedMediaExportFormatter.format(media)
         assertTrue(result.contains("Referer: https://site.example/watch"))
@@ -52,6 +69,9 @@ class BrowserCapturedMediaPolicyTest {
         assertTrue(result.contains("User-Agent: MediaFlow Test"))
         assertTrue(result.contains("Cookie: sid=abc"))
         assertTrue(result.contains("X-Playback-Mode: hls"))
+        assertTrue(result.contains("X-MB-Token: header-token-raw"))
+        assertTrue(result.contains("Authorization: Bearer authorization-raw"))
+        assertTrue(result.contains("https://cdn.example/live.m3u8?token=url-secret"))
         assertTrue(result.contains("ffplay -headers"))
         assertTrue(result.contains("External players vary"))
     }

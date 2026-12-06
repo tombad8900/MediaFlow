@@ -12,7 +12,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
-import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -94,8 +93,9 @@ fun WebsiteBrowserScreen(
     var browserView by remember { mutableStateOf<WebView?>(null) }
     var popupView by remember { mutableStateOf<WebView?>(null) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
+    val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(true) }
-    var expandedCapturedMediaUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedCapturedMediaId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
@@ -190,7 +190,7 @@ fun WebsiteBrowserScreen(
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    "${capturedMedia.size} عنصر",
+                                    "${capturedGroups.size} عنصر",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -208,7 +208,9 @@ fun WebsiteBrowserScreen(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                capturedMedia.forEach { item ->
+                                capturedGroups.forEach { group ->
+                                    val item = group.master
+                                    val itemIdentity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
                                     Card(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(11.dp),
@@ -225,11 +227,6 @@ fun WebsiteBrowserScreen(
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text("${item.host} • ${item.type}", style = MaterialTheme.typography.labelLarge)
                                                     Text(item.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    item.playlistParentUrl?.let { parent ->
-                                                        Text("قائمة تابعة لـ: ${runCatching { URI(parent).path.substringAfterLast('/').ifBlank { parent } }.getOrDefault(parent)}", style = MaterialTheme.typography.labelSmall)
-                                                    }
-                                                    val childCount = capturedMedia.count { it.frameId == item.frameId && it.playlistParentUrl == item.url }
-                                                    if (childCount > 0) Text("قوائم HLS التابعة: $childCount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                                 }
                                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Button(onClick = { selectedCapturedMedia = item }, shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
@@ -238,18 +235,21 @@ fun WebsiteBrowserScreen(
                                                     }, shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
                                                 }
                                             }
-                                            TextButton(
-                                                onClick = {
-                                                    expandedCapturedMediaUrl =
-                                                        if (expandedCapturedMediaUrl == item.url) null else item.url
+                                            if (group.variants.isNotEmpty()) {
+                                                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("خيارات الجودة", style = MaterialTheme.typography.labelMedium)
+                                                    group.variants.forEach { variant ->
+                                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                            TextButton(onClick = { selectedCapturedMedia = variant }) { Text(BrowserCapturedMediaPolicy.playlistLabel(variant.url)) }
+                                                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }) { Text("نسخ") }
+                                                        }
+                                                    }
                                                 }
-                                            ) {
-                                                Text(
-                                                    if (expandedCapturedMediaUrl == item.url) "إخفاء تفاصيل الطلب"
-                                                    else "تفاصيل الطلب"
-                                                )
                                             }
-                                            if (expandedCapturedMediaUrl == item.url) {
+                                            TextButton(onClick = { expandedCapturedMediaId = if (expandedCapturedMediaId == itemIdentity) null else itemIdentity }) {
+                                                Text(if (expandedCapturedMediaId == itemIdentity) "إخفاء تفاصيل الطلب" else "تفاصيل الطلب")
+                                            }
+                                            if (expandedCapturedMediaId == itemIdentity) {
                                                 SelectionContainer {
                                                     Column(Modifier.fillMaxWidth()) {
                                                         listOf(
@@ -425,10 +425,6 @@ private fun CapturedMediaPlaybackDialog(
                         PlayerView(viewContext).apply {
                             this.player = player
                             useController = true
-                            if (!BrowserPlayerNavigationPolicy.showNavigationControls(1)) {
-                                findViewById<View>(androidx.media3.ui.R.id.exo_prev)?.visibility = View.GONE
-                                findViewById<View>(androidx.media3.ui.R.id.exo_next)?.visibility = View.GONE
-                            }
                         }
                     },
                     update = { it.player = player }

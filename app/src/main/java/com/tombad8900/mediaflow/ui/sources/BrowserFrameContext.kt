@@ -64,13 +64,8 @@ internal class BrowserFrameContextRegistry {
 }
 
 internal object BrowserRequestHeaderPolicy {
-    private val sensitiveName = Regex(
-        "(authorization|cookie|token|secret|api[-_]?key|signature|credential|csrf|session|password|proxy-auth|auth)",
-        RegexOption.IGNORE_CASE
-    )
     private val excludedNames = setOf(
-        "referer", "origin", "user-agent", "host", "connection",
-        "content-length", "transfer-encoding", "accept-encoding"
+        "host", "connection", "content-length", "transfer-encoding", "accept-encoding"
     )
 
     fun safeCustomHeaders(headers: Map<String, String>): Map<String, String> =
@@ -79,13 +74,7 @@ internal object BrowserRequestHeaderPolicy {
                 val normalized = name.trim()
                 normalized.isNotEmpty() &&
                     !normalized.startsWith("sec-", ignoreCase = true) &&
-                    normalized.lowercase(Locale.ROOT) !in excludedNames &&
-                    !sensitiveName.containsMatchIn(normalized) &&
-                    (normalized.equals("accept", true) ||
-                        normalized.equals("accept-language", true) ||
-                        normalized.equals("range", true) ||
-                        normalized.equals("x-requested-with", true) ||
-                        normalized.startsWith("x-", ignoreCase = true))
+                    normalized.lowercase(Locale.ROOT) !in excludedNames
             }
             .associate { it.key to it.value }
 }

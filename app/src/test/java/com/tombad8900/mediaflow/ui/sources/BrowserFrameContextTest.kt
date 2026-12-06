@@ -52,18 +52,21 @@ class BrowserFrameContextTest {
     }
 
     @Test
-    fun filtersSensitiveHeadersAndRetainsNonSecretPlaybackContextHeaders() {
+    fun retainsRawSensitiveAndCustomHeadersButExcludesNonReplayableTransportHeaders() {
         assertEquals(
-            mapOf("Accept" to "video/*", "Range" to "bytes=0-", "X-Playback-Mode" to "hls"),
+            mapOf("Accept" to "video/*", "Range" to "bytes=0-", "X-Playback-Mode" to "hls",
+                "X-Session-Token" to "session-raw", "X-MB-Token" to "mb-token-raw",
+                "Authorization" to "Bearer raw-secret", "Cookie" to "sid=raw-cookie",
+                "Referer" to "https://site.example/watch", "Origin" to "https://site.example",
+                "User-Agent" to "raw-agent", "X-Other-Header" to "raw-value"),
             BrowserRequestHeaderPolicy.safeCustomHeaders(
-                mapOf(
-                    "Accept" to "video/*",
-                    "Range" to "bytes=0-",
-                    "X-Playback-Mode" to "hls",
-                    "X-Session-Token" to "do-not-store",
-                    "Authorization" to "Bearer secret",
-                    "Cookie" to "secret=value"
-                )
+                mapOf("Accept" to "video/*", "Range" to "bytes=0-", "X-Playback-Mode" to "hls",
+                    "X-Session-Token" to "session-raw", "X-MB-Token" to "mb-token-raw",
+                    "Authorization" to "Bearer raw-secret", "Cookie" to "sid=raw-cookie",
+                    "Referer" to "https://site.example/watch", "Origin" to "https://site.example",
+                    "User-Agent" to "raw-agent", "X-Other-Header" to "raw-value",
+                    "Host" to "cdn.example", "Connection" to "keep-alive", "Content-Length" to "123",
+                    "Transfer-Encoding" to "chunked", "Accept-Encoding" to "gzip", "sec-fetch-site" to "cross-site")
             )
         )
     }

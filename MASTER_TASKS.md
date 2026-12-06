@@ -323,3 +323,15 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Copy formatter and full raw URL/header values are unchanged. No signing-key, token-renewal, protection-detection, or unrelated changes.
 - New CI and artifact status: pending after push; device verification pending.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3b correction: HLS variant grouping and raw request headers
+
+- Status: جاري — one corrective commit on `chatgpt/webhook-mediaflow-batch1`; final CI and device verification pending.
+- Scope: replace the invalid `java.net.URI.lastPathSegment` call with explicitly typed `runCatching<String>` using `URI.path`; fold same-frame HLS child/variant playlists into their master card as quality options; key expanded details by frame plus normalized URL; retain all replayable request headers and raw values.
+- Explicitly dropped: previous/next player-control work (item E) was reverted completely, including its policy, UI changes, import, and test. No player navigation controls were changed.
+- Header policy: excludes only Host, Connection, Content-Length, Transfer-Encoding, Accept-Encoding, and `sec-*`; Authorization, Cookie, X-MB-Token, session/token/auth-like names and other headers are retained verbatim. Copy keeps the complete raw URL and header values.
+- Tests updated: raw header retention/exclusions, HLS master/variant grouping across rotating token query values with frame isolation, stable expansion identity, and raw Copy output.
+- Type/API review: `java.net.URI.path` is used for Java URI path access; `android.net.Uri.parse` remains the Android URI parser for the download Intent. No Java URI `lastPathSegment` calls remain.
+- CI: pending for this commit; no success claim until a final workflow conclusion and artifact publication are observed.
+- Complete: No.

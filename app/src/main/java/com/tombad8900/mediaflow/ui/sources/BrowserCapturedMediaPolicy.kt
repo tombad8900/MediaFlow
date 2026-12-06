@@ -3,6 +3,8 @@ package com.tombad8900.mediaflow.ui.sources
 import java.net.URI
 import java.util.Locale
 
+internal data class CapturedMediaGroup(val master: CapturedMediaRequest, val variants: List<CapturedMediaRequest>)
+
 internal object BrowserCapturedMediaPolicy {
     private val transientQueryNames = setOf("token", "access_token", "auth", "signature", "sig", "expires", "expiry", "timestamp", "ts", "cache", "cachebuster", "cb")
 
@@ -27,16 +29,32 @@ internal object BrowserCapturedMediaPolicy {
         (frameId?.takeIf(String::isNotBlank) ?: frameUrl?.takeIf(String::isNotBlank) ?: "unknown-frame") +
             "|" + (normalizedUrl(url) ?: url.substringBefore('#'))
 
+    fun groups(items: List<CapturedMediaRequest>): List<CapturedMediaGroup> {
+        fun id(item: CapturedMediaRequest) = identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+        val groupedChildIds = items.filter { child ->
+            child.type == "m3u8" && child.playlistParentUrl != null && items.any { master ->
+                master !== child && master.type == "m3u8" && master.frameId == child.frameId &&
+                    normalizedUrl(master.url) == normalizedUrl(child.playlistParentUrl)
+            }
+        }.map(::id).toSet()
+        return items.filterNot { id(it) in groupedChildIds }.map { master ->
+            CapturedMediaGroup(master, items.filter { child ->
+                child !== master && child.type == "m3u8" && child.frameId == master.frameId &&
+                    child.playlistParentUrl?.let(::normalizedUrl) == normalizedUrl(master.url)
+            })
+        }
+    }
+
+    fun playlistLabel(url: String): String = runCatching<String> {
+        URI(url).path.orEmpty().substringAfterLast('/').ifBlank { url }
+    }.getOrDefault(url)
+
     fun isListable(type: String): Boolean = type !in setOf("segment", "audio")
 
     fun playlistParentUrl(frameId: String?, referer: String, captured: List<CapturedMediaRequest>): String? {
         val key = normalizedUrl(referer) ?: return null
         return captured.lastOrNull { it.frameId == frameId && it.type == "m3u8" && normalizedUrl(it.url) == key }?.url
     }
-}
-
-internal object BrowserPlayerNavigationPolicy {
-    fun showNavigationControls(mediaItemCount: Int): Boolean = mediaItemCount > 1
 }
 
 internal object CapturedMediaExportFormatter {
