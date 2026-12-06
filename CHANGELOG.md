@@ -75,3 +75,14 @@ Every future code change must add its commit, affected feature IDs, transfer typ
 - Added JVM tests for normalization, frame separation, segment suppression, HLS parent association and copy formatting.
 - Baseline CI `47582948010` succeeded on `139e91c9bf0104423e90280609571f4b5971143d`; step 3b CI and device verification are pending.
 - VLC-specific guidance is omitted; UI notes that external players vary in header support.
+
+
+## 2026-12-06 — Step 3i: explicit browser-capture persistence
+
+- Added standalone `browser_captures` Room entity/DAO and migration 4→5.
+- Added explicit Save action to captured media rows, including visible HLS master and variant rows; saved records appear in a dedicated Library Captures section.
+- Stores the full media URL, originating top-page URL (frame/referer fallback), and raw replayable headers as JSON without redaction. Records remain local-only and are excluded from diagnostics and per-title JSON export.
+- Table has no source/title foreign keys, deduplicates exact URL + source-page pairs, and is bounded to the latest 500 records.
+- No token renewal or refresh behavior added.
+- Initial CI run `47668926827` failed at Kotlin compilation because the public browser composable exposed internal `CapturedMediaRequest`; corrected by marking the composable internal. Unit tests and APK build were skipped in that failed run.
+- Base: `6da69847d6868a39beb2dfcdb0e60e9d2ee1ec9c`. Corrected CI and device verification pending.

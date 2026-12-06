@@ -33,6 +33,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.tombad8900.mediaflow.data.MediaFlowDatabase
 import com.tombad8900.mediaflow.BuildConfig
 import com.tombad8900.mediaflow.data.MediaFlowRepository
+import com.tombad8900.mediaflow.data.entity.BrowserCaptureEntity
 import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.ui.player.MediaPlayerScreen
 import androidx.compose.runtime.collectAsState
@@ -280,6 +282,9 @@ private fun LibraryScreen(
     onOpenSources: () -> Unit
 ) {
     val titles by repository.titles.observeAll().collectAsState(initial = emptyList())
+    val captures by repository.observeBrowserCaptures().collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var librarySection by rememberSaveable { mutableStateOf("الأعمال") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("الكل") }
     var selectedTitle by remember { mutableStateOf<MediaTitleEntity?>(null) }
@@ -336,8 +341,33 @@ private fun LibraryScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = librarySection == "الأعمال", onClick = { librarySection = "الأعمال" }, label = { Text("الأعمال") })
+                FilterChip(selected = librarySection == "الالتقاطات", onClick = { librarySection = "الالتقاطات" }, label = { Text("الالتقاطات (${captures.size})") })
+            }
             Spacer(Modifier.height(22.dp))
-            if (visibleTitles.isEmpty()) {
+            if (librarySection == "الالتقاطات") {
+                if (captures.isEmpty()) {
+                    Text("لا توجد التقاطات محفوظة بعد.", color = MediaFlowMuted)
+                } else {
+                    Text("الوسائط المحفوظة (${captures.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MediaFlowNavy)
+                    Spacer(Modifier.height(10.dp))
+                    captures.forEach { capture ->
+                        Card(modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${capture.host} • ${capture.mediaType}", modifier = Modifier.weight(1f), color = MediaFlowNavy, fontWeight = FontWeight.SemiBold)
+                                    TextButton(onClick = { scope.launch { repository.deleteBrowserCapture(capture.id) } }) { Text("حذف", color = Color(0xFFB3261E)) }
+                                }
+                                Text(capture.mediaUrl, color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                Spacer(Modifier.height(4.dp))
+                                Text("صفحة المصدر: ${capture.sourcePageUrl}", color = MediaFlowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            }
+                        }
+                    }
+                }
+            } else if (visibleTitles.isEmpty()) {
                 EmptyLibraryCard(onOpenSources = onOpenSources)
             } else {
                 Text(

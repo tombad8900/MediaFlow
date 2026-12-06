@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.tombad8900.mediaflow.data.dao.BrowserCaptureDao
 import com.tombad8900.mediaflow.data.dao.DiagnosticEventDao
 import com.tombad8900.mediaflow.data.dao.EpisodeDao
 import com.tombad8900.mediaflow.data.dao.MediaPlayerDao
@@ -13,6 +14,7 @@ import com.tombad8900.mediaflow.data.dao.MediaTitleDao
 import com.tombad8900.mediaflow.data.dao.ScanHistoryDao
 import com.tombad8900.mediaflow.data.dao.SourceTitleDao
 import com.tombad8900.mediaflow.data.dao.WebsiteSourceDao
+import com.tombad8900.mediaflow.data.entity.BrowserCaptureEntity
 import com.tombad8900.mediaflow.data.entity.DiagnosticEventEntity
 import com.tombad8900.mediaflow.data.entity.EpisodeEntity
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
@@ -29,12 +31,14 @@ import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
         SourceTitleCrossRef::class,
         MediaPlayerEntity::class,
         ScanHistoryEntity::class,
-        DiagnosticEventEntity::class
+        DiagnosticEventEntity::class,
+        BrowserCaptureEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class MediaFlowDatabase : RoomDatabase() {
+    abstract fun browserCaptureDao(): BrowserCaptureDao
     abstract fun diagnosticEventDao(): DiagnosticEventDao
     abstract fun websiteSourceDao(): WebsiteSourceDao
     abstract fun mediaTitleDao(): MediaTitleDao
@@ -68,6 +72,14 @@ abstract class MediaFlowDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS browser_captures (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, host TEXT NOT NULL, mediaType TEXT NOT NULL, mediaUrl TEXT NOT NULL, sourcePageUrl TEXT NOT NULL, headersJson TEXT NOT NULL, savedAt INTEGER NOT NULL)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_browser_captures_mediaUrl_sourcePageUrl ON browser_captures(mediaUrl, sourcePageUrl)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_browser_captures_savedAt ON browser_captures(savedAt)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: MediaFlowDatabase? = null
 
@@ -77,7 +89,7 @@ abstract class MediaFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     MediaFlowDatabase::class.java,
                     "mediaflow.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
             }
     }
 }

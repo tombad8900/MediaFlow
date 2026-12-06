@@ -300,6 +300,12 @@ fun SourcesScreen(repository: MediaFlowRepository, appScope: CoroutineScope) {
                 onBack = { showBrowser = false },
                 onDiagnostic = { event, details ->
                     appScope.launch { repository.logDiagnostic("INFO", "BROWSER", event, details) }
+                },
+                onSaveCapturedMedia = { media ->
+                    val sourcePageUrl = (media.topPageUrl ?: media.frameUrl ?: media.referer).takeIf { it.isNotBlank() }
+                        ?: throw IllegalArgumentException("Missing source page URL")
+                    repository.saveBrowserCapture(media.host, media.type, media.url, sourcePageUrl, BrowserCapturedMediaHeaderCodec.encode(media))
+                    Unit
                 }
             )
         }

@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.net.URI
+import kotlinx.coroutines.launch
 
 internal data class CapturedMediaRequest(
     val host: String,
@@ -91,9 +93,10 @@ internal data class CapturedMediaRequest(
 )
 
 @Composable
-fun WebsiteBrowserScreen(
+internal fun WebsiteBrowserScreen(
     onBack: () -> Unit,
-    onDiagnostic: (event: String, details: String) -> Unit
+    onDiagnostic: (event: String, details: String) -> Unit,
+    onSaveCapturedMedia: suspend (CapturedMediaRequest) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -104,6 +107,9 @@ fun WebsiteBrowserScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
+    val saveScope = rememberCoroutineScope()
+    var savedCaptureIds by remember { mutableStateOf(emptySet<String>()) }
+    var captureSaveError by remember { mutableStateOf<String?>(null) }
     val segmentCounter = remember { CapturedMediaSegmentCounter() }
     var hiddenSegmentCount by remember { mutableStateOf(0) }
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
@@ -180,6 +186,24 @@ fun WebsiteBrowserScreen(
                         }
                     }
                 }.start()
+            }
+        }
+    }
+
+    val saveCapturedMedia: (CapturedMediaRequest) -> Unit = { item ->
+        val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
+        val sourcePageUrl = (item.topPageUrl ?: item.frameUrl ?: item.referer).takeIf { it.isNotBlank() }
+        if (sourcePageUrl == null) {
+            captureSaveError = "تعذر حفظ الالتقاط لعدم توفر رابط الصفحة الأصلية."
+        } else if (identity !in savedCaptureIds) {
+            saveScope.launch {
+                try {
+                    onSaveCapturedMedia(item)
+                    savedCaptureIds = savedCaptureIds + identity
+                    captureSaveError = null
+                } catch (_: Exception) {
+                    captureSaveError = "تعذر حفظ الالتقاط في المكتبة."
+                }
             }
         }
     }
@@ -308,6 +332,7 @@ fun WebsiteBrowserScreen(
                                     Text(if (capturedPanelExpanded) "إخفاء" else "عرض")
                                 }
                             }
+                            captureSaveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                             if (capturedPanelExpanded) {
                                 Column(Modifier.fillMaxWidth().heightIn(max = screenHeight * 0.34f).verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -315,7 +340,9 @@ fun WebsiteBrowserScreen(
                                         CapturedMediaRow(
                                             media = group.master,
                                             onPlay = { selectedCapturedMedia = group.master },
-                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) }
+                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) },
+                                            onSave = { saveCapturedMedia(group.master) },
+                                            isSaved = BrowserCapturedMediaPolicy.identity(group.master.frameId, group.master.frameUrl ?: group.master.referer, group.master.url) in savedCaptureIds
                                         )
                                         if (group.variants.isNotEmpty()) {
                                             val branchesExpanded = group.master.url in expandedPlaylistBranches
@@ -349,7 +376,9 @@ fun WebsiteBrowserScreen(
                                                                 host = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url)
                                                             ),
                                                             onPlay = { selectedCapturedMedia = variant },
-                                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }
+                                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) },
+                                                            onSave = { saveCapturedMedia(variant) },
+                                                            isSaved = BrowserCapturedMediaPolicy.identity(variant.frameId, variant.frameUrl ?: variant.referer, variant.url) in savedCaptureIds
                                                         )
                                                     }
                                                 }
@@ -378,7 +407,9 @@ fun WebsiteBrowserScreen(
 private fun CapturedMediaRow(
     media: CapturedMediaRequest,
     onPlay: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onSave: () -> Unit,
+    isSaved: Boolean
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -388,7 +419,8 @@ private fun CapturedMediaRow(
         Text("${media.host} • ${media.type}", style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Button(onClick = onPlay, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
-        OutlinedButton(onClick = onCopy, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
+        OutlinedButton(onClick = onCopy, modifier = Modifier.width(64.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
+        OutlinedButton(onClick = onSave, enabled = !isSaved, modifier = Modifier.width(64.dp), shape = RoundedCornerShape(10.dp)) { Text(if (isSaved) "حُفظ" else "حفظ") }
     }
 }
 

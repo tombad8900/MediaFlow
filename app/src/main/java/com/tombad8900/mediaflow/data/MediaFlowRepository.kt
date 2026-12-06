@@ -2,6 +2,7 @@ package com.tombad8900.mediaflow.data
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.tombad8900.mediaflow.data.dao.BrowserCaptureDao
 import com.tombad8900.mediaflow.data.dao.DiagnosticEventDao
 import com.tombad8900.mediaflow.data.dao.EpisodeDao
 import com.tombad8900.mediaflow.data.dao.MediaPlayerDao
@@ -9,6 +10,7 @@ import com.tombad8900.mediaflow.data.dao.MediaTitleDao
 import com.tombad8900.mediaflow.data.dao.ScanHistoryDao
 import com.tombad8900.mediaflow.data.dao.SourceTitleDao
 import com.tombad8900.mediaflow.data.dao.WebsiteSourceDao
+import com.tombad8900.mediaflow.data.entity.BrowserCaptureEntity
 import com.tombad8900.mediaflow.data.entity.DiagnosticEventEntity
 import com.tombad8900.mediaflow.data.entity.EpisodeEntity
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
@@ -31,6 +33,7 @@ import kotlinx.coroutines.withContext
  */
 class MediaFlowRepository(private val database: MediaFlowDatabase) {
     private val sourceDao: WebsiteSourceDao = database.websiteSourceDao()
+    private val browserCaptureDao: BrowserCaptureDao = database.browserCaptureDao()
     private val diagnosticDao: DiagnosticEventDao = database.diagnosticEventDao()
     private val diagnosticLogger = DiagnosticLogger(diagnosticDao)
 
@@ -51,6 +54,14 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     val scanHistory: ScanHistoryDao = database.scanHistoryDao()
 
     fun observeSources(): Flow<List<WebsiteSourceEntity>> = sourceDao.observeAll()
+
+    fun observeBrowserCaptures(): Flow<List<BrowserCaptureEntity>> = browserCaptureDao.observeRecent()
+
+    /** Explicitly saves the raw media URL and replayable headers to the private local captures table. */
+    suspend fun saveBrowserCapture(host: String, mediaType: String, mediaUrl: String, sourcePageUrl: String, headersJson: String): Long =
+        browserCaptureDao.saveAndTrim(BrowserCaptureEntity(host = host, mediaType = mediaType, mediaUrl = mediaUrl, sourcePageUrl = sourcePageUrl, headersJson = headersJson))
+
+    suspend fun deleteBrowserCapture(captureId: Long) = browserCaptureDao.deleteById(captureId)
 
     suspend fun findFirstTitleForSource(sourceId: Long): MediaTitleEntity? =
         titles.findLatestForSource(sourceId)

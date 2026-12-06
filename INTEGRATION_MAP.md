@@ -75,3 +75,12 @@ The CI run above is for the cumulative branch head and validates the full Batch 
 | Per-frame request identity and segment suppression | `BrowserCapturedMediaPolicy.kt`, `WebsiteBrowserScreen.kt` | MediaFlow-native policy | WebView request observer callback | JVM tests added; CI pending |
 | HLS child/master association | `BrowserCapturedMediaPolicy.kt`, `WebsiteBrowserScreen.kt` | Same-frame Referer association | Captured request list | JVM test added; depends on Referer matching captured master URL |
 | Technical details and copy export | `WebsiteBrowserScreen.kt` | UI-native presentation/export | Captured-media card | CI and device test pending |
+
+
+## Step 3i — explicit browser captures in Library (2026-12-06)
+
+| Component | Target | Transfer | Caller | Verification |
+|---|---|---|---|---|
+| Standalone persistence | `BrowserCaptureEntity.kt`, `BrowserCaptureDao.kt`, `MediaFlowDatabase.kt`, `MediaFlowRepository.kt` | Room table with 4→5 migration and no title/source foreign keys | Explicit Save action | Header codec test authored; migration/build CI pending |
+| Save UI | `WebsiteBrowserScreen.kt`, `SourcesScreen.kt` | User-triggered save of captured master or visible variant | Browser capture row | Device test pending |
+| Library view | `MainActivity.kt` | Separate observing Captures section with delete action | Library navigation | Device test pending |

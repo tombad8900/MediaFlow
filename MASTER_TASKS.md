@@ -367,3 +367,15 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Tests: added coverage for same-site retention and cross-site clearing.
 - API/call-site audit: pending final pre-commit check.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3i: explicit save of browser captures to the library
+
+- Status: جاري — implementation prepared on `chatgpt/webhook-mediaflow-batch1`; CI and runtime verification pending.
+- Base: Step 3h `6da69847d6868a39beb2dfcdb0e60e9d2ee1ec9c`.
+- Scope: explicit Save action, standalone `browser_captures` Room table, originating page URL, and a separate Captures view in Library.
+- Persistence: full media URL and raw replayable header values (including Cookie/Authorization/token-like values) are retained in private local Room storage. They are not written to diagnostics, per-title JSON exports, backups, or Git. No token renewal/refresh behavior.
+- Storage: idempotent save by exact media URL + source page URL; latest 500 captures retained. Captures have no source/title foreign keys and survive source/title deletion.
+- Preservation: existing DOM/network dedupe, HLS master/branch display, and WebView threading paths are not intentionally changed.
+- Verification: raw-header serialization unit test added. Room migration 4→5 and KSP schema generation require CI verification; device save/list/delete test pending.
+- Complete: No.
