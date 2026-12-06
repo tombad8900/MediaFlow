@@ -14,6 +14,12 @@ internal data class BrowserFrameContext(
 internal class BrowserFrameContextRegistry {
     private val contexts = LinkedHashMap<String, BrowserFrameContext>()
 
+    companion object {
+        fun fallbackDocumentUrl(context: BrowserFrameContext?, fallbackPageUrl: String?): String? =
+            context?.documentUrl?.takeIf(String::isNotBlank)
+                ?: fallbackPageUrl?.takeIf(String::isNotBlank)
+    }
+
     @Synchronized
     fun record(context: BrowserFrameContext) {
         if (context.frameId.isBlank() ||

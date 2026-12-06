@@ -35,6 +35,21 @@ class BrowserFrameContextTest {
     }
 
     @Test
+    fun fallsBackToCurrentPageUrlWhenRefererAndFrameMatchAreMissing() {
+        assertEquals(
+            "https://site.example/watch",
+            BrowserFrameContextRegistry.fallbackDocumentUrl(null, "https://site.example/watch")
+        )
+        val known = BrowserFrameContext("child", null, "https://embed.example/player",
+            "https://embed.example", false)
+        assertEquals(
+            "https://embed.example/player",
+            BrowserFrameContextRegistry.fallbackDocumentUrl(known, "https://site.example/watch")
+        )
+        assertNull(BrowserFrameContextRegistry.fallbackDocumentUrl(null, null))
+    }
+
+    @Test
     fun rejectsDocumentUrlsThatDoNotMatchTheBridgeSourceOrigin() {
         val registry = BrowserFrameContextRegistry()
         registry.record(BrowserFrameContext("spoofed", null, "https://attacker.example/frame", "https://trusted.example", false))

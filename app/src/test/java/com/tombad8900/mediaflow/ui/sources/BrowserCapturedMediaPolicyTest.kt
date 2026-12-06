@@ -64,6 +64,61 @@ class BrowserCapturedMediaPolicyTest {
         assertEquals(CapturedMediaCounts(mediaCount=1, qualityCount=1), BrowserCapturedMediaPolicy.counts(groups))
     }
 
+    @Test fun groupsHlsAndDashSegmentsAsHiddenCountedChildrenButKeepsDirectMp4Listable() {
+        val page = "https://site.example/watch"
+        val dash = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/live/MBC_2HD.mpd",
+            type="mpd", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap())
+        val dashInit = dash.copy(url="https://cdn.example/live/init.mp4", type="mp4",
+            referer=page, customHeaders=mapOf("Range" to "bytes=0-999"))
+        val dashFragment = dash.copy(url="https://cdn.example/live/00042.mp4", type="mp4",
+            referer=page, customHeaders=mapOf("Range" to "bytes=1000-1999"))
+        val dashM4s = dash.copy(url="https://cdn.example/live/chunk-43.m4s", type="segment", referer=page)
+        val hls = dash.copy(url="https://cdn.example/live/index.m3u8", type="m3u8")
+        val hlsSegment = hls.copy(url="https://cdn.example/live/part-1.ts", type="segment",
+            referer=hls.url, playlistParentUrl=null)
+        val directMp4 = dash.copy(url="https://cdn.example/trailers/movie.mp4", type="mp4",
+            referer=page, customHeaders=emptyMap())
+        val orphanSegment = dash.copy(url="https://other.example/orphan.m4s", type="segment",
+            frameId="unmatched-frame", referer="https://other.example/player",
+            frameUrl="https://other.example/player")
+
+        val groups = BrowserCapturedMediaPolicy.groups(
+            listOf(dash, dashInit, dashFragment, dashM4s, hls, hlsSegment, directMp4, orphanSegment)
+        )
+
+        assertEquals(listOf(dash.url, hls.url, directMp4.url), groups.map { it.master.url })
+        assertEquals(4, groups.sumOf { it.segments.size })
+        assertEquals(CapturedMediaCounts(mediaCount=3, qualityCount=0, segmentCount=4),
+            BrowserCapturedMediaPolicy.counts(groups))
+    }
+
+    @Test fun dashMp4FragmentsCanBeRecognizedByInitNameWithoutRangeHeader() {
+        val page = "https://site.example/watch"
+        val manifest = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/live.mpd",
+            type="mpd", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap())
+        val init = manifest.copy(url="https://cdn.example/live/init.mp4", type="mp4")
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(manifest, init))
+        assertEquals(1, groups.size)
+        assertEquals(listOf(init.url), groups.single().segments.map { it.url })
+    }
+
+    @Test fun recognizesDashTemplateSegmentNamesAndByteRanges() {
+        val page = "https://site.example/watch"
+        val manifest = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/live.mpd",
+            type="mpd", referer=page, userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=page, frameOrigin="https://site.example",
+            customHeaders=emptyMap())
+        val numberTemplate = manifest.copy(url="https://cdn.example/live/\$Number\$.mp4", type="mp4")
+        val timeTemplate = manifest.copy(url="https://cdn.example/live/\$Time\$.mp4", type="mp4")
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(manifest, numberTemplate, timeTemplate))
+        assertEquals(1, groups.size)
+        assertEquals(listOf(numberTemplate.url, timeTemplate.url), groups.single().segments.map { it.url })
+    }
+
     @Test fun expandedDetailsIdentitySurvivesRotatingQueryTokens() {
         val first = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=first")
         val refreshed = BrowserCapturedMediaPolicy.identity("frame-a", "https://site.example/watch", "https://cdn.example/master.m3u8?token=second")

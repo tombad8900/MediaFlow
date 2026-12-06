@@ -3,8 +3,12 @@ package com.tombad8900.mediaflow.ui.sources
 import java.net.URI
 import java.util.Locale
 
-internal data class CapturedMediaGroup(val master: CapturedMediaRequest, val variants: List<CapturedMediaRequest>)
-internal data class CapturedMediaCounts(val mediaCount: Int, val qualityCount: Int)
+internal data class CapturedMediaGroup(
+    val master: CapturedMediaRequest,
+    val variants: List<CapturedMediaRequest>,
+    val segments: List<CapturedMediaRequest> = emptyList()
+)
+internal data class CapturedMediaCounts(val mediaCount: Int, val qualityCount: Int, val segmentCount: Int = 0)
 
 internal object BrowserCapturedMediaPolicy {
     private val transientQueryNames = setOf("token", "access_token", "auth", "signature", "sig", "expires", "expiry", "timestamp", "ts", "cache", "cachebuster", "cb")
@@ -30,29 +34,105 @@ internal object BrowserCapturedMediaPolicy {
         (frameId?.takeIf(String::isNotBlank) ?: frameUrl?.takeIf(String::isNotBlank) ?: "unknown-frame") +
             "|" + (normalizedUrl(url) ?: url.substringBefore('#'))
 
+    private fun sameFrame(first: CapturedMediaRequest, second: CapturedMediaRequest): Boolean {
+        val firstId = first.frameId?.takeIf(String::isNotBlank)
+        val secondId = second.frameId?.takeIf(String::isNotBlank)
+        if (firstId != null && secondId != null) return firstId == secondId
+        val firstPage = normalizedUrl(first.frameUrl ?: first.referer) ?: return false
+        val secondPage = normalizedUrl(second.frameUrl ?: second.referer) ?: return false
+        return firstPage == secondPage
+    }
+
+    private fun isDashMp4Fragment(item: CapturedMediaRequest): Boolean {
+        val path = runCatching { URI(item.url).path.orEmpty() }.getOrDefault("").substringAfterLast('/')
+        val templateSegment = path.contains("\$Number\$", ignoreCase = true) ||
+            path.contains("\$Time\$", ignoreCase = true) ||
+            path.contains("%24number%24", ignoreCase = true) ||
+            path.contains("%24time%24", ignoreCase = true)
+        val namedFragment = templateSegment || Regex(
+            """(?i)(?:^|[/_.-])(?:init|initialization|segment|chunk|fragment|media|dash)(?:[/_.-]|\d|\$|$)"""
+        ).containsMatchIn(path) ||
+            Regex("""(?i)^\d+(?:[-_.]\d+)*\.mp4$""").matches(path)
+        val hasByteRange = item.customHeaders.entries.any { (name, value) ->
+            name.equals("Range", ignoreCase = true) && value.isNotBlank()
+        }
+        return namedFragment || hasByteRange
+    }
+
+    private fun isChildOfManifest(item: CapturedMediaRequest, manifest: CapturedMediaRequest): Boolean {
+        if (item === manifest || !sameFrame(item, manifest)) return false
+        if (manifest.type !in setOf("m3u8", "mpd")) return false
+        val itemReferer = normalizedUrl(item.referer)
+        val manifestUrl = normalizedUrl(manifest.url)
+        val manifestPage = normalizedUrl(manifest.frameUrl ?: manifest.referer)
+        val itemPage = normalizedUrl(item.frameUrl ?: item.referer)
+        val directManifestReferer = itemReferer != null && itemReferer == manifestUrl
+        val samePageContext = manifestPage != null &&
+            (itemPage == manifestPage || itemReferer == manifestPage)
+        return when (item.type) {
+            "segment", "audio" -> directManifestReferer || samePageContext
+            "mp4" -> directManifestReferer ||
+                (manifest.type == "mpd" && samePageContext && isDashMp4Fragment(item))
+            else -> false
+        }
+    }
+
+    private fun parentManifestFor(
+        item: CapturedMediaRequest,
+        manifests: List<CapturedMediaRequest>
+    ): CapturedMediaRequest? {
+        val candidates = manifests.filter { isChildOfManifest(item, it) }
+        if (candidates.isEmpty()) return null
+        val itemReferer = normalizedUrl(item.referer)
+        candidates.firstOrNull { normalizedUrl(it.url) == itemReferer }?.let { return it }
+        val path = runCatching { URI(item.url).path.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        return when {
+            item.type == "mp4" -> candidates.firstOrNull { it.type == "mpd" } ?: candidates.firstOrNull { it.type == "m3u8" }
+            path.endsWith(".ts") || path.endsWith(".aac") ->
+                candidates.firstOrNull { it.type == "m3u8" }
+            path.endsWith(".m4s") ->
+                candidates.firstOrNull { it.type == "mpd" } ?: candidates.firstOrNull { it.type == "m3u8" }
+            else -> candidates.singleOrNull() ?: candidates.lastOrNull()
+        }
+    }
+
     fun groups(items: List<CapturedMediaRequest>): List<CapturedMediaGroup> {
         fun id(item: CapturedMediaRequest) = identity(item.frameId, item.frameUrl ?: item.referer, item.url)
         // Collapse rotating-token/fragment duplicates within each frame before grouping.
         val uniqueItems = items.distinctBy(::id)
-        val groupedChildIds = uniqueItems.filter { child ->
+        val manifests = uniqueItems.filter { it.type == "m3u8" || it.type == "mpd" }
+        val variantParentIds = uniqueItems.filter { child ->
             child.type == "m3u8" && child.playlistParentUrl != null && uniqueItems.any { master ->
-                master !== child && master.type == "m3u8" && master.frameId == child.frameId &&
+                master !== child && master.type == "m3u8" && sameFrame(master, child) &&
                     normalizedUrl(master.url) == normalizedUrl(child.playlistParentUrl)
             }
         }.map(::id).toSet()
-        return uniqueItems.filterNot { id(it) in groupedChildIds }.map { master ->
+        val segmentParentIds = uniqueItems.filter { child ->
+            child.type == "segment" || child.type == "audio" ||
+                parentManifestFor(child, manifests) != null
+        }.map(::id).toSet()
+        val hiddenIds = variantParentIds + segmentParentIds
+        return uniqueItems.filterNot { id(it) in hiddenIds }.map { master ->
             val variants = uniqueItems.filter { child ->
-                child !== master && child.type == "m3u8" && child.frameId == master.frameId &&
+                child !== master && child.type == "m3u8" && sameFrame(child, master) &&
                     child.playlistParentUrl?.let(::normalizedUrl) == normalizedUrl(master.url)
             }.distinctBy(::id)
-            CapturedMediaGroup(master, variants)
+            val segments = uniqueItems.filter { child ->
+                parentManifestFor(child, manifests) === master
+            }.distinctBy(::id)
+            CapturedMediaGroup(master, variants, segments)
         }
     }
 
     fun counts(groups: List<CapturedMediaGroup>): CapturedMediaCounts =
-        CapturedMediaCounts(groups.size, groups.sumOf { group -> group.variants.distinctBy { item ->
-            identity(item.frameId, item.frameUrl ?: item.referer, item.url)
-        }.size })
+        CapturedMediaCounts(
+            mediaCount = groups.size,
+            qualityCount = groups.sumOf { group -> group.variants.distinctBy(::idForCount).size },
+            segmentCount = groups.sumOf { group -> group.segments.distinctBy(::idForCount).size }
+        )
+
+    private fun idForCount(item: CapturedMediaRequest): String =
+        identity(item.frameId, item.frameUrl ?: item.referer, item.url)
 
     fun displayName(url: String): String = runCatching {
         URI(url).path.orEmpty().substringAfterLast('/').ifBlank { URI(url).host.orEmpty() }

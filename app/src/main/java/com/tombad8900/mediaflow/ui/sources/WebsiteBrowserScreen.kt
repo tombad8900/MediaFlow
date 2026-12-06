@@ -116,7 +116,7 @@ fun WebsiteBrowserScreen(
     }
 
     val onMediaRequest: (CapturedMediaRequest) -> Unit = { item ->
-        if (BrowserCapturedMediaPolicy.isListable(item.type)) mainHandler.post {
+        mainHandler.post {
             val identity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
             val index = capturedMedia.indexOfFirst { existing ->
                 BrowserCapturedMediaPolicy.identity(existing.frameId, existing.frameUrl ?: existing.referer, existing.url) == identity
@@ -260,7 +260,7 @@ fun WebsiteBrowserScreen(
                     ) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("${captureCounts.mediaCount} وسائط • ${captureCounts.qualityCount} جودة",
+                                Text("${captureCounts.mediaCount} وسائط • ${captureCounts.qualityCount} جودة • ${captureCounts.segmentCount} مقاطع",
                                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TextButton(onClick = { capturedPanelExpanded = !capturedPanelExpanded }) {
@@ -595,7 +595,7 @@ private fun installMediaObservation(
             view: WebView?,
             request: WebResourceRequest?
         ): WebResourceResponse? {
-            inspectMediaRequest(request, userAgentFallback, frameContexts, onMediaRequest)
+            inspectMediaRequest(request, userAgentFallback, frameContexts, view?.url, onMediaRequest)
             return null
         }
     }
@@ -605,6 +605,7 @@ private fun inspectMediaRequest(
     request: WebResourceRequest?,
     userAgentFallback: String,
     frameContexts: BrowserFrameContextRegistry,
+    fallbackPageUrl: String?,
     onMediaRequest: (CapturedMediaRequest) -> Unit
 ) {
     request ?: return
@@ -615,7 +616,8 @@ private fun inspectMediaRequest(
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
     val frame = frameContexts.resolve(header("Referer"), header("Origin"), request.isForMainFrame)
-    val referer = header("Referer")?.takeIf { it.isNotBlank() } ?: frame?.documentUrl.orEmpty()
+    val pageUrl = BrowserFrameContextRegistry.fallbackDocumentUrl(frame, fallbackPageUrl)
+    val referer = header("Referer")?.takeIf { it.isNotBlank() } ?: pageUrl.orEmpty()
     val origin = header("Origin")?.takeIf { it.isNotBlank() } ?: frame?.documentOrigin.orEmpty()
     val cookies = header("Cookie")?.takeIf { it.isNotBlank() }
         ?: runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
@@ -632,7 +634,7 @@ private fun inspectMediaRequest(
             frameId = frame?.frameId,
             frameIsMainFrame = frame?.isMainFrame,
             parentFrameId = frame?.parentFrameId,
-            frameUrl = frame?.documentUrl,
+            frameUrl = pageUrl,
             frameOrigin = frame?.documentOrigin,
             customHeaders = BrowserRequestHeaderPolicy.safeCustomHeaders(headers)
         )
