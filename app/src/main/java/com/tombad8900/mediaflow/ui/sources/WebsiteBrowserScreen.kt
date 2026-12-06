@@ -108,6 +108,7 @@ fun WebsiteBrowserScreen(
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
     val captureCounts = BrowserCapturedMediaPolicy.counts(capturedGroups, hiddenSegmentCount)
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(false) }
+    var expandedPlaylistBranches by remember { mutableStateOf(emptySet<String>()) }
     var captureSite by remember { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -316,17 +317,40 @@ fun WebsiteBrowserScreen(
                                             onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) }
                                         )
                                         if (group.variants.isNotEmpty()) {
+                                            val branchesExpanded = group.master.url in expandedPlaylistBranches
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                group.variants.forEach { variant ->
-                                                    CapturedQualityOption(
-                                                        label = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url),
-                                                        onPlay = { selectedCapturedMedia = variant },
-                                                        onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }
-                                                    )
+                                                Text(
+                                                    "${group.variants.size} فروع",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                TextButton(onClick = {
+                                                    expandedPlaylistBranches = if (branchesExpanded) {
+                                                        expandedPlaylistBranches - group.master.url
+                                                    } else {
+                                                        expandedPlaylistBranches + group.master.url
+                                                    }
+                                                }) {
+                                                    Text(if (branchesExpanded) "إخفاء الفروع" else "إظهار الفروع")
+                                                }
+                                            }
+                                            if (branchesExpanded) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    group.variants.forEach { variant ->
+                                                        CapturedMediaRow(
+                                                            media = variant.copy(
+                                                                host = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url)
+                                                            ),
+                                                            onPlay = { selectedCapturedMedia = variant },
+                                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
