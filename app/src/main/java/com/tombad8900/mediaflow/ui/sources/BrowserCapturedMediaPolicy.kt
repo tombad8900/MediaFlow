@@ -35,6 +35,10 @@ internal object BrowserCapturedMediaPolicy {
     }
 }
 
+internal object BrowserPlayerNavigationPolicy {
+    fun showNavigationControls(mediaItemCount: Int): Boolean = mediaItemCount > 1
+}
+
 internal object CapturedMediaExportFormatter {
     fun format(media: CapturedMediaRequest): String {
         val headers = buildList {

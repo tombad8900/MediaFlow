@@ -312,3 +312,14 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Preserved: `mediaType(url, headers)` and Accept-header classification; no DRM/protection detection or labels; no signing-key, token-renewal, bypass, license, key-extraction or decryption changes.
 - Verification: JVM tests added; CI and device checks pending. HLS association is Referer-based and does not parse playlist bodies. External-player header support varies; no VLC hint added.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3b follow-up: single-item player controls
+
+- Status: جاري — follow-up patch prepared on `chatgpt/webhook-mediaflow-batch1`; final CI and device verification pending.
+- Starting branch tip: `f8532ba1be829ad6c3b2fac719bcb39f754474bb`.
+- Existing CI run `47585164299` completed with failure before this follow-up. Its build log identified Kotlin compilation errors at `WebsiteBrowserScreen.kt:228`: `java.net.URI` has no `lastPathSegment`; the debug APK and artifact steps were skipped. This failure is recorded, not discarded.
+- Follow-up changes: hide Media3 previous/next buttons for the single-item playback dialog; extract the item-count visibility rule into `BrowserPlayerNavigationPolicy` and add JVM tests for one vs multiple items; fix the URI path-segment compile error found by the prior CI.
+- Copy formatter and full raw URL/header values are unchanged. No signing-key, token-renewal, protection-detection, or unrelated changes.
+- New CI and artifact status: pending after push; device verification pending.
+- Complete: No.

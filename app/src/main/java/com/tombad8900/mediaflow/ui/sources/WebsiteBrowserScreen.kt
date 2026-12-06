@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
+import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -225,7 +226,7 @@ fun WebsiteBrowserScreen(
                                                     Text("${item.host} • ${item.type}", style = MaterialTheme.typography.labelLarge)
                                                     Text(item.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     item.playlistParentUrl?.let { parent ->
-                                                        Text("قائمة تابعة لـ: ${runCatching { URI(parent).lastPathSegment }.getOrNull() ?: parent}", style = MaterialTheme.typography.labelSmall)
+                                                        Text("قائمة تابعة لـ: ${runCatching { URI(parent).path.substringAfterLast('/').ifBlank { parent } }.getOrDefault(parent)}", style = MaterialTheme.typography.labelSmall)
                                                     }
                                                     val childCount = capturedMedia.count { it.frameId == item.frameId && it.playlistParentUrl == item.url }
                                                     if (childCount > 0) Text("قوائم HLS التابعة: $childCount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -424,6 +425,10 @@ private fun CapturedMediaPlaybackDialog(
                         PlayerView(viewContext).apply {
                             this.player = player
                             useController = true
+                            if (!BrowserPlayerNavigationPolicy.showNavigationControls(1)) {
+                                findViewById<View>(androidx.media3.ui.R.id.exo_prev)?.visibility = View.GONE
+                                findViewById<View>(androidx.media3.ui.R.id.exo_next)?.visibility = View.GONE
+                            }
                         }
                     },
                     update = { it.player = player }

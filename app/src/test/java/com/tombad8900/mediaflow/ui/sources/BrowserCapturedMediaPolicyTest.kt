@@ -32,6 +32,12 @@ class BrowserCapturedMediaPolicyTest {
         assertTrue(BrowserCapturedMediaPolicy.isListable("mp4"))
     }
 
+    @Test fun navigationControlsAreHiddenForSingleItemAndShownForMultipleItems() {
+        assertFalse(BrowserPlayerNavigationPolicy.showNavigationControls(1))
+        assertTrue(BrowserPlayerNavigationPolicy.showNavigationControls(2))
+        assertTrue(BrowserPlayerNavigationPolicy.showNavigationControls(5))
+    }
+
     @Test fun exportContainsPlaybackHeadersAndReadyFfplayCommand() {
         val media = CapturedMediaRequest(
             host="cdn.example", url="https://cdn.example/live.m3u8", type="m3u8",
