@@ -89,6 +89,7 @@ import com.tombad8900.mediaflow.ui.sources.BrowserCapturedMediaHeaderCodec
 import androidx.compose.ui.draw.alpha
 import androidx.media3.datasource.HttpDataSource
 import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.atomic.AtomicReference
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -711,73 +712,81 @@ private fun SavedCapturePlaybackDialog(
     var refreshAttempted by remember(activeCapture.id) { mutableStateOf(false) }
     var hiddenWebView by remember { mutableStateOf<WebView?>(null) }
     val pendingCapture = remember(capture.id) { CompletableDeferred<CapturedMediaRequest>() }
+    val differentCandidate = remember(capture.id) { AtomicReference<CapturedMediaRequest?>(null) }
     val player = remember(activeCapture.id, activeCapture.mediaUrl, activeCapture.headersJson) {
         val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
         ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))).build()
     }
     fun showRefreshOutcome(outcome: SavedCaptureRefreshOutcome) {
-        val message = when (outcome.kind) {
-            SavedCaptureRefreshOutcome.Kind.DIFFERENT -> "تم تحديث الرابط"
-            SavedCaptureRefreshOutcome.Kind.SAME -> "الرابط نفسه لم يتغير"
-            SavedCaptureRefreshOutcome.Kind.FAILED -> "فشل التحديث: ${outcome.cause ?: "تعذر تحديث الرابط"}"
-        }
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(context, outcome.message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     fun startRefresh() {
         if (refreshAttempted || refreshInProgress) return
         refreshAttempted = true
         refreshInProgress = true
-        playbackError = "انتهت صلاحية الرابط؛ جارٍ تحديثه من صفحة المصدر."
+        playbackError = "انتهت صلاحية الرابط؛ جارٍ التحقق من صفحة المصدر."
         scope.launch {
             var timedOut = false
             try {
                 val fresh = kotlinx.coroutines.withTimeoutOrNull(15_000L) { pendingCapture.await() }
-                val outcome = if (fresh == null || fresh.url.isBlank()) {
-                    timedOut = fresh == null
-                    SavedCaptureRefreshOutcomePolicy.decide(
-                        savedUrl = activeCapture.mediaUrl,
-                        freshUrl = null,
-                        failureCause = if (timedOut) "انتهت المهلة" else "لم يصل رابط وسائط صالح"
+                timedOut = fresh == null
+                val candidate = fresh ?: differentCandidate.get()
+                val outcome = if (candidate == null) {
+                    SavedCaptureRefreshOutcomePolicy.failed(
+                        if (timedOut) "انتهت المهلة" else "لم يصل رابط وسائط صالح"
                     )
                 } else {
-                    val encodedHeaders = BrowserCapturedMediaHeaderCodec.encode(fresh)
-                    repository.updateBrowserCapture(activeCapture.id, fresh.host, fresh.type, fresh.url, encodedHeaders)
-                    activeCapture = activeCapture.copy(
-                        host = fresh.host,
-                        mediaType = fresh.type,
-                        mediaUrl = fresh.url,
-                        headersJson = encodedHeaders,
-                        savedAt = System.currentTimeMillis()
-                    )
-                    playbackError = null
-                    SavedCaptureRefreshOutcomePolicy.decide(capture.mediaUrl, fresh.url, null)
+                    SavedCaptureRefreshOutcomePolicy.decide(capture.mediaUrl, candidate.url, null)
                 }
-                if (outcome.kind == SavedCaptureRefreshOutcome.Kind.FAILED) {
-                    playbackError = if (timedOut) "تعذر تحديث الرابط؛ سيتم فتح صفحة المصدر." else outcome.message
-                    showRefreshOutcome(outcome)
-                    if (timedOut) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeCapture.sourcePageUrl)))
-                        } catch (_: Exception) {
+
+                when (outcome.kind) {
+                    SavedCaptureRefreshOutcome.Kind.UPDATED,
+                    SavedCaptureRefreshOutcome.Kind.SAME -> {
+                        val accepted = candidate ?: return@launch
+                        val encodedHeaders = BrowserCapturedMediaHeaderCodec.encode(accepted)
+                        repository.updateBrowserCapture(
+                            capture.id, accepted.host, accepted.type, accepted.url, encodedHeaders
+                        )
+                        activeCapture = activeCapture.copy(
+                            host = accepted.host,
+                            mediaType = accepted.type,
+                            previousMediaUrl = SavedCaptureRefreshIdentityPolicy.previousUrlForUpdate(
+                                activeCapture.mediaUrl, accepted.url, activeCapture.previousMediaUrl
+                            ),
+                            mediaUrl = accepted.url,
+                            headersJson = encodedHeaders,
+                            savedAt = System.currentTimeMillis()
+                        )
+                        playbackError = null
+                        showRefreshOutcome(outcome)
+                    }
+                    SavedCaptureRefreshOutcome.Kind.DIFFERENT -> {
+                        playbackError = outcome.message
+                        showRefreshOutcome(outcome)
+                    }
+                    SavedCaptureRefreshOutcome.Kind.FAILED -> {
+                        playbackError = if (timedOut) "لم يتم تحديث الرابط" else outcome.message
+                        if (timedOut) {
                             android.widget.Toast.makeText(
-                                context,
-                                "تعذر فتح صفحة المصدر",
-                                android.widget.Toast.LENGTH_LONG
+                                context, "لم يتم تحديث الرابط", android.widget.Toast.LENGTH_LONG
                             ).show()
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(capture.sourcePageUrl)))
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(
+                                    context, "تعذر فتح صفحة المصدر", android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        } else {
+                            showRefreshOutcome(outcome)
                         }
                     }
-                } else {
-                    showRefreshOutcome(outcome)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                val outcome = SavedCaptureRefreshOutcomePolicy.decide(
-                    savedUrl = capture.mediaUrl,
-                    freshUrl = null,
-                    failureCause = "تعذر حفظ الرابط"
-                )
+                val outcome = SavedCaptureRefreshOutcomePolicy.failed("تعذر حفظ الرابط")
                 playbackError = outcome.message
                 showRefreshOutcome(outcome)
             } finally {
@@ -826,8 +835,15 @@ private fun SavedCapturePlaybackDialog(
                 if (refreshInProgress) {
                     AndroidView(modifier=Modifier.size(1.dp).alpha(0f), factory={ vc ->
                         createBrowserWebView(context=vc, onMediaRequest={ item ->
-                            if (item.type.equals(activeCapture.mediaType,true))
-                                Handler(Looper.getMainLooper()).post { pendingCapture.complete(item) }
+                            if (item.type.equals(capture.mediaType,true)) {
+                                when (SavedCaptureRefreshIdentityPolicy.classify(capture.mediaUrl, item.url)) {
+                                    SavedCaptureRefreshIdentityPolicy.Candidate.MATCH ->
+                                        Handler(Looper.getMainLooper()).post { pendingCapture.complete(item) }
+                                    SavedCaptureRefreshIdentityPolicy.Candidate.DIFFERENT ->
+                                        differentCandidate.compareAndSet(null, item)
+                                    SavedCaptureRefreshIdentityPolicy.Candidate.SKIP -> Unit
+                                }
+                            }
                         }, onDownload={}, onHistoryChanged={}, onMainFrameUrlChanged={}, allowAutoplay=true,
                             onPageFinished={ view -> view.evaluateJavascript(
                                 """(function(){try{document.querySelectorAll('video,audio').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});v.click();});['.vjs-big-play-button','.plyr__control--overlaid','.jw-icon-play','.dplayer-play-icon','[data-plyr="play"]','button[aria-label*="play" i]'].forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.click();});});}catch(e){}})();""", null) }

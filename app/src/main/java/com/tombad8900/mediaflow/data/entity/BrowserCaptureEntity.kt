@@ -17,6 +17,7 @@ data class BrowserCaptureEntity(
     val host: String,
     val mediaType: String,
     val mediaUrl: String,
+    val previousMediaUrl: String? = null,
     val sourcePageUrl: String,
     val headersJson: String,
     val savedAt: Long = System.currentTimeMillis()

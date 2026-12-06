@@ -22,7 +22,7 @@ interface BrowserCaptureDao {
     @Query("DELETE FROM browser_captures WHERE id NOT IN (SELECT id FROM browser_captures ORDER BY savedAt DESC, id DESC LIMIT 500)")
     suspend fun trimToLatest500()
 
-    @Query("UPDATE browser_captures SET host = :host, mediaType = :mediaType, mediaUrl = :mediaUrl, headersJson = :headersJson, savedAt = :savedAt WHERE id = :captureId")
+    @Query("UPDATE browser_captures SET host = :host, mediaType = :mediaType, previousMediaUrl = CASE WHEN mediaUrl != :mediaUrl THEN mediaUrl ELSE previousMediaUrl END, mediaUrl = :mediaUrl, headersJson = :headersJson, savedAt = :savedAt WHERE id = :captureId")
     suspend fun updateById(captureId: Long, host: String, mediaType: String, mediaUrl: String, headersJson: String, savedAt: Long)
 
     @Query("DELETE FROM browser_captures WHERE id = :captureId")

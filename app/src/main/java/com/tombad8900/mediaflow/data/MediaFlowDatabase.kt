@@ -34,7 +34,7 @@ import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
         DiagnosticEventEntity::class,
         BrowserCaptureEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class MediaFlowDatabase : RoomDatabase() {
@@ -72,6 +72,14 @@ abstract class MediaFlowDatabase : RoomDatabase() {
             }
         }
 
+        internal const val MIGRATION_5_6_SQL = "ALTER TABLE browser_captures ADD COLUMN previousMediaUrl TEXT"
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(MIGRATION_5_6_SQL)
+            }
+        }
+
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("CREATE TABLE IF NOT EXISTS browser_captures (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, host TEXT NOT NULL, mediaType TEXT NOT NULL, mediaUrl TEXT NOT NULL, sourcePageUrl TEXT NOT NULL, headersJson TEXT NOT NULL, savedAt INTEGER NOT NULL)")
@@ -89,7 +97,7 @@ abstract class MediaFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     MediaFlowDatabase::class.java,
                     "mediaflow.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
             }
     }
 }
