@@ -583,11 +583,20 @@ private fun installMediaObservation(
     }
 
     webView.webViewClient = object : WebViewClient() {
+        private val pageUrlCache = BrowserPageUrlCache()
+
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            pageUrlCache.update(url)
             url?.let(onMainFrameUrlChanged)
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
+            pageUrlCache.update(url)
+            if (view != null) onHistoryChanged(view)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            pageUrlCache.update(url)
             if (view != null) onHistoryChanged(view)
         }
 
@@ -605,7 +614,7 @@ private fun installMediaObservation(
             view: WebView?,
             request: WebResourceRequest?
         ): WebResourceResponse? {
-            inspectMediaRequest(request, userAgentFallback, frameContexts, view?.url, onMediaRequest)
+            inspectMediaRequest(request, userAgentFallback, frameContexts, pageUrlCache.currentUrl, onMediaRequest)
             return null
         }
     }

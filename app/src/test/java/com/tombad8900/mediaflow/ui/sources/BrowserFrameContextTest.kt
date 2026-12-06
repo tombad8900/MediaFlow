@@ -85,4 +85,18 @@ class BrowserFrameContextTest {
             )
         )
     }
+    @Test
+    fun browserPageUrlCachePublishesTheLatestMainFrameUrl() {
+        val cache = BrowserPageUrlCache()
+
+        cache.update("https://site.example/first")
+        assertEquals("https://site.example/first", cache.currentUrl)
+
+        cache.update("https://site.example/second")
+        assertEquals("https://site.example/second", cache.currentUrl)
+
+        cache.update(null)
+        assertNull(cache.currentUrl)
+    }
+
 }
