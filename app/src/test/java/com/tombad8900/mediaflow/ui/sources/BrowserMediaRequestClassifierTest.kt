@@ -45,4 +45,41 @@ class BrowserMediaRequestClassifierTest {
         assertEquals(null, BrowserMediaRequestClassifier.mediaType("blob:https://cdn.example/video.mp4"))
         assertEquals(null, BrowserMediaRequestClassifier.mediaType("javascript:play()"))
     }
+
+    @Test
+    fun domCandidatesKeepFrameAndTopPageContextAndShareNetworkIdentity() {
+        val frame = BrowserFrameContext(
+            "child-frame", "top-frame", "https://embed.example/player", "https://embed.example", false
+        )
+        val dom = BrowserDomMediaCandidatePolicy.createRequest(
+            "https://cdn.example/movie.mp4?token=dom", "video", frame,
+            "https://site.example/watch", "MediaFlow test", "sid=abc"
+        )!!
+        val network = dom.copy(url = "https://cdn.example/movie.mp4?token=network")
+        assertEquals("https://embed.example/player", dom.frameUrl)
+        assertEquals("https://site.example/watch", dom.topPageUrl)
+        assertEquals("child-frame", dom.frameId)
+        assertEquals("mp4", dom.type)
+        assertEquals(
+            BrowserCapturedMediaPolicy.identity(network.frameId, network.frameUrl, network.url),
+            BrowserCapturedMediaPolicy.identity(dom.frameId, dom.frameUrl, dom.url)
+        )
+    }
+
+    @Test
+    fun domIframeCandidateRequiresRecognizedMediaUrlAndRejectsBlobUrls() {
+        val frame = BrowserFrameContext("top", null, "https://site.example/watch", "https://site.example", true)
+        assertEquals("m3u8", BrowserDomMediaCandidatePolicy.createRequest(
+            "https://cdn.example/master.m3u8", "iframe", frame,
+            "https://site.example/watch", "agent", ""
+        )?.type)
+        assertEquals(null, BrowserDomMediaCandidatePolicy.createRequest(
+            "https://embed.example/player", "iframe", frame,
+            "https://site.example/watch", "agent", ""
+        ))
+        assertEquals(null, BrowserDomMediaCandidatePolicy.createRequest(
+            "blob:https://cdn.example/video.mp4", "video", frame,
+            "https://site.example/watch", "agent", ""
+        ))
+    }
 }

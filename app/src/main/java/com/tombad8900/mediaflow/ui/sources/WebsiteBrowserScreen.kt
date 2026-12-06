@@ -87,6 +87,7 @@ internal data class CapturedMediaRequest(
     val playlistParentUrl: String? = null,
     val qualityLabel: String? = null,
     val playlistRole: HlsPlaylistRole? = null,
+    val topPageUrl: String? = null,
 )
 
 @Composable
@@ -561,15 +562,44 @@ private const val BROWSER_FRAME_OBSERVER = """
     ? crypto.randomUUID()
     : ("mf-" + Math.random().toString(36).slice(2) + Date.now().toString(36));
   let parentFrameId = null;
-  const publish = () => {
+  const send = payload => {
     try {
-      window.MediaFlowObserver.postMessage(JSON.stringify({
-        frameId: frameId,
-        parentFrameId: parentFrameId,
+      window.MediaFlowObserver.postMessage(JSON.stringify(Object.assign({
+        frameId: frameId, parentFrameId: parentFrameId,
         documentUrl: String(location.href),
         documentReferrer: String(document.referrer || "")
-      }));
+      }, payload)));
     } catch (_) {}
+  };
+  const publish = () => send({event: "frame"});
+  const seenMedia = new Set();
+  const scanMedia = () => {
+    try {
+      document.querySelectorAll("video,audio,source,iframe").forEach(element => {
+        const tag = String(element.tagName || "").toLowerCase();
+        const parentTag = String(element.parentElement && element.parentElement.tagName || "").toLowerCase();
+        if (tag === "source" && parentTag !== "video" && parentTag !== "audio") return;
+        const kind = tag === "source" ? parentTag : tag;
+        const values = tag === "video" || tag === "audio"
+          ? [element.currentSrc, element.getAttribute("src"), element.src]
+          : [element.getAttribute("src"), element.src];
+        values.forEach(value => {
+          if (!value) return;
+          let url;
+          try { url = new URL(String(value), document.baseURI).href; } catch (_) { return; }
+          const key = kind + "|" + url;
+          if (seenMedia.has(key)) return;
+          seenMedia.add(key);
+          send({event: "media", mediaUrl: url, elementType: kind});
+        });
+      });
+    } catch (_) {}
+  };
+  let scanQueued = false;
+  const scheduleScan = () => {
+    if (scanQueued) return;
+    scanQueued = true;
+    setTimeout(() => { scanQueued = false; scanMedia(); }, 150);
   };
   window.addEventListener("message", event => {
     const data = event.data;
@@ -577,9 +607,7 @@ private const val BROWSER_FRAME_OBSERVER = """
     if (data.__mediaFlowFrameHello === true && typeof data.frameId === "string") {
       try {
         event.source.postMessage({
-          __mediaFlowFrameParent: true,
-          childFrameId: data.frameId,
-          parentFrameId: frameId
+          __mediaFlowFrameParent: true, childFrameId: data.frameId, parentFrameId: frameId
         }, "*");
       } catch (_) {}
     } else if (data.__mediaFlowFrameParent === true && data.childFrameId === frameId) {
@@ -591,9 +619,17 @@ private const val BROWSER_FRAME_OBSERVER = """
     try { window.parent.postMessage({__mediaFlowFrameHello: true, frameId: frameId}, "*"); } catch (_) {}
   }
   publish();
-  window.addEventListener("pageshow", publish);
-  window.addEventListener("popstate", publish);
-  window.addEventListener("hashchange", publish);
+  window.addEventListener("pageshow", () => { publish(); scheduleScan(); });
+  window.addEventListener("popstate", () => { publish(); scheduleScan(); });
+  window.addEventListener("hashchange", () => { publish(); scheduleScan(); });
+  document.addEventListener("loadedmetadata", scheduleScan, true);
+  document.addEventListener("load", scheduleScan, true);
+  try {
+    new MutationObserver(scheduleScan).observe(document, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ["src"]
+    });
+  } catch (_) {}
+  scheduleScan();
 })();
 """
 
@@ -605,29 +641,40 @@ private fun installMediaObservation(
     onMainFrameUrlChanged: (String) -> Unit
 ) {
     val frameContexts = BrowserFrameContextRegistry()
+    val pageUrlCache = BrowserPageUrlCache()
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
     ) {
         runCatching {
             WebViewCompat.addWebMessageListener(
-                webView,
-                BROWSER_FRAME_BRIDGE_NAME,
-                setOf("*")
+                webView, BROWSER_FRAME_BRIDGE_NAME, setOf("*")
             ) { _, message, sourceOrigin, isMainFrame, _ ->
                 runCatching {
                     val payload = JSONObject(message.data)
                     val documentUrl = payload.optString("documentUrl")
                     val frameId = payload.optString("frameId")
                     if (documentUrl.startsWith("https://") || documentUrl.startsWith("http://")) {
-                        frameContexts.record(
-                            BrowserFrameContext(
-                                frameId = frameId,
-                                parentFrameId = payload.optString("parentFrameId").takeIf { it.isNotBlank() },
-                                documentUrl = documentUrl,
-                                documentOrigin = sourceOrigin.toString(),
-                                isMainFrame = isMainFrame
-                            )
+                        val frameContext = BrowserFrameContext(
+                            frameId = frameId,
+                            parentFrameId = payload.optString("parentFrameId").takeIf { it.isNotBlank() },
+                            documentUrl = documentUrl,
+                            documentOrigin = sourceOrigin.toString(),
+                            isMainFrame = isMainFrame
                         )
+                        frameContexts.record(frameContext)
+                        if (payload.optString("event") == "media") {
+                            val mediaUrl = payload.optString("mediaUrl")
+                            val topPageUrl = pageUrlCache.currentUrl ?: documentUrl.takeIf { isMainFrame }
+                            val cookies = runCatching { CookieManager.getInstance().getCookie(mediaUrl) }.getOrNull().orEmpty()
+                            BrowserDomMediaCandidatePolicy.createRequest(
+                                url = mediaUrl,
+                                elementType = payload.optString("elementType"),
+                                frame = frameContexts.resolve(documentUrl, sourceOrigin.toString(), isMainFrame),
+                                topPageUrl = topPageUrl,
+                                userAgent = userAgentFallback,
+                                cookies = cookies
+                            )?.let(onMediaRequest)
+                        }
                     }
                 }
             }
@@ -636,7 +683,6 @@ private fun installMediaObservation(
     }
 
     webView.webViewClient = object : WebViewClient() {
-        private val pageUrlCache = BrowserPageUrlCache()
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
             pageUrlCache.update(url)
@@ -708,7 +754,8 @@ private fun inspectMediaRequest(
             parentFrameId = frame?.parentFrameId,
             frameUrl = pageUrl,
             frameOrigin = frame?.documentOrigin,
-            customHeaders = BrowserRequestHeaderPolicy.safeCustomHeaders(headers)
+            customHeaders = BrowserRequestHeaderPolicy.safeCustomHeaders(headers),
+            topPageUrl = fallbackPageUrl
         )
     )
 }
