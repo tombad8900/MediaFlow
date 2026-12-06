@@ -715,26 +715,78 @@ private fun SavedCapturePlaybackDialog(
         val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
         ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))).build()
     }
+    fun showRefreshOutcome(outcome: SavedCaptureRefreshOutcome) {
+        val message = when (outcome.kind) {
+            SavedCaptureRefreshOutcome.Kind.DIFFERENT -> "تم تحديث الرابط"
+            SavedCaptureRefreshOutcome.Kind.SAME -> "الرابط نفسه لم يتغير"
+            SavedCaptureRefreshOutcome.Kind.FAILED -> "فشل التحديث: ${outcome.cause ?: "تعذر تحديث الرابط"}"
+        }
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     fun startRefresh() {
         if (refreshAttempted || refreshInProgress) return
         refreshAttempted = true
         refreshInProgress = true
         playbackError = "انتهت صلاحية الرابط؛ جارٍ تحديثه من صفحة المصدر."
         scope.launch {
-            val fresh = kotlinx.coroutines.withTimeoutOrNull(15_000L) { pendingCapture.await() }
-            if (fresh != null && fresh.url.isNotBlank()) {
-                val encodedHeaders = BrowserCapturedMediaHeaderCodec.encode(fresh)
-                repository.updateBrowserCapture(activeCapture.id, fresh.host, fresh.type, fresh.url, encodedHeaders)
-                activeCapture = activeCapture.copy(host=fresh.host, mediaType=fresh.type, mediaUrl=fresh.url,
-                    headersJson=encodedHeaders, savedAt=System.currentTimeMillis())
-                playbackError = null
-            } else {
-                playbackError = "تعذر تحديث الرابط؛ سيتم فتح صفحة المصدر."
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeCapture.sourcePageUrl))) }
+            var timedOut = false
+            try {
+                val fresh = kotlinx.coroutines.withTimeoutOrNull(15_000L) { pendingCapture.await() }
+                val outcome = if (fresh == null || fresh.url.isBlank()) {
+                    timedOut = fresh == null
+                    SavedCaptureRefreshOutcomePolicy.decide(
+                        savedUrl = activeCapture.mediaUrl,
+                        freshUrl = null,
+                        failureCause = if (timedOut) "انتهت المهلة" else "لم يصل رابط وسائط صالح"
+                    )
+                } else {
+                    val encodedHeaders = BrowserCapturedMediaHeaderCodec.encode(fresh)
+                    repository.updateBrowserCapture(activeCapture.id, fresh.host, fresh.type, fresh.url, encodedHeaders)
+                    activeCapture = activeCapture.copy(
+                        host = fresh.host,
+                        mediaType = fresh.type,
+                        mediaUrl = fresh.url,
+                        headersJson = encodedHeaders,
+                        savedAt = System.currentTimeMillis()
+                    )
+                    playbackError = null
+                    SavedCaptureRefreshOutcomePolicy.decide(capture.mediaUrl, fresh.url, null)
+                }
+                if (outcome.kind == SavedCaptureRefreshOutcome.Kind.FAILED) {
+                    playbackError = if (timedOut) "تعذر تحديث الرابط؛ سيتم فتح صفحة المصدر." else outcome.message
+                    showRefreshOutcome(outcome)
+                    if (timedOut) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeCapture.sourcePageUrl)))
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "تعذر فتح صفحة المصدر",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                } else {
+                    showRefreshOutcome(outcome)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val outcome = SavedCaptureRefreshOutcomePolicy.decide(
+                    savedUrl = capture.mediaUrl,
+                    freshUrl = null,
+                    failureCause = "تعذر حفظ الرابط"
+                )
+                playbackError = outcome.message
+                showRefreshOutcome(outcome)
+            } finally {
+                hiddenWebView?.let { view ->
+                    runCatching { view.stopLoading(); view.loadUrl("about:blank"); view.destroy() }
+                }
+                hiddenWebView = null
+                refreshInProgress = false
             }
-            hiddenWebView?.let { view -> runCatching { view.stopLoading(); view.loadUrl("about:blank"); view.destroy() } }
-            hiddenWebView = null
-            refreshInProgress = false
         }
     }
     LaunchedEffect(capture.id, refreshOnOpen) {
