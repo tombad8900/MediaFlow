@@ -345,3 +345,14 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Tests: HLS relative URI/quality parsing and deduplication; URL normalization, registrable-domain and gesture policy.
 - Constraints retained: unredacted Copy, Play on every captured item, no protection detection, no signing-key/token-renewal work, no merge to main.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3d: non-obscuring capture overlay and row clarity
+
+- Status: جاري — one corrective commit on `chatgpt/webhook-mediaflow-batch1`; CI and phone verification pending.
+- Baseline: `a84a33610165ef70f454fb67280327173a8b360d`; prior CI run `47586112507` confirmed success with artifact `15960058596`.
+- Confirmed causes: capture Card was a child of the browser's vertical `Column`, consuming layout height and shrinking WebView; HLS label selection preferred raw `NAME` values and therefore exposed numeric names; header counted only groups; row filename and vertically stacked action buttons competed for horizontal width; request-details link and expanded details block were still present.
+- Changes: move browser content into a full-size `Box` and render capture panel as a top overlay (collapsed to a compact count row, expanded with bounded independent scrolling); format resolution labels as `Np`, numeric NAME fallback as `N kbps` when bandwidth exists; show media-group and variant-quality counts separately; constrain names to one ellipsized line and keep Play/Copy fixed-width side-by-side; remove request-details UI entirely.
+- Tests: added JVM tests for numeric NAME with resolution, numeric NAME with bandwidth fallback, descriptive NAME fallback, and media/quality counts.
+- Preserved: full raw URL and header values in Copy formatter; Play on master and every variant; no protection detection, signing-key/token-renewal changes, unrelated work, or merge to main.
+- Complete: No.

@@ -4,6 +4,7 @@ import java.net.URI
 import java.util.Locale
 
 internal data class CapturedMediaGroup(val master: CapturedMediaRequest, val variants: List<CapturedMediaRequest>)
+internal data class CapturedMediaCounts(val mediaCount: Int, val qualityCount: Int)
 
 internal object BrowserCapturedMediaPolicy {
     private val transientQueryNames = setOf("token", "access_token", "auth", "signature", "sig", "expires", "expiry", "timestamp", "ts", "cache", "cachebuster", "cb")
@@ -44,6 +45,12 @@ internal object BrowserCapturedMediaPolicy {
             })
         }
     }
+
+    fun counts(groups: List<CapturedMediaGroup>): CapturedMediaCounts = CapturedMediaCounts(groups.size, groups.sumOf { it.variants.size })
+
+    fun displayName(url: String): String = runCatching {
+        URI(url).path.orEmpty().substringAfterLast('/').ifBlank { URI(url).host.orEmpty() }
+    }.getOrDefault(url).ifBlank { url }
 
     fun playlistLabel(url: String): String = runCatching<String> {
         URI(url).path.orEmpty().substringAfterLast('/').ifBlank { url }
@@ -102,8 +109,9 @@ internal object BrowserHlsManifestParser {
                     val info = attributes.orEmpty()
                     val resolution = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.let { "${it}p" }
                     val name = Regex("""NAME="([^"]+)"""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)
+                        ?.takeUnless { it.matches(Regex("""\d+""")) }
                     val bandwidth = Regex("""(?:AVERAGE-)?BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE).find(info)?.groupValues?.get(1)?.toLongOrNull()?.let { "${it / 1000} kbps" }
-                    variants += HlsVariant(resolved, name ?: resolution ?: bandwidth ?: "HLS")
+                    variants += HlsVariant(resolved, resolution ?: name ?: bandwidth ?: "HLS")
                 }
                 attributes = null
             }

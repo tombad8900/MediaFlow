@@ -15,6 +15,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -98,8 +101,8 @@ fun WebsiteBrowserScreen(
     var canGoForward by remember { mutableStateOf(false) }
     val capturedMedia = remember { mutableStateListOf<CapturedMediaRequest>() }
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
+    val captureCounts = BrowserCapturedMediaPolicy.counts(capturedGroups)
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(false) }
-    var expandedCapturedMediaId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -198,103 +201,70 @@ fun WebsiteBrowserScreen(
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
 
-            if (capturedMedia.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
-                            Text("الوسائط الملتقطة • ${capturedGroups.size} عنصر",
-                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { capturedPanelExpanded = !capturedPanelExpanded }) {
-                                Text(if (capturedPanelExpanded) "إخفاء" else "عرض")
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val page = currentUrl
+                if (page == null) {
+                    Surface(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Column(Modifier.padding(20.dp)) { Text("أدخل عنوان موقع لفتحه داخل MediaFlow.") }
+                    }
+                } else {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { viewContext ->
+                            createBrowserWebView(
+                                context = viewContext,
+                                onMediaRequest = onMediaRequest,
+                                onHistoryChanged = { view -> refreshHistory(view) },
+                                onDownload = { url ->
+                                    val host = runCatching { URI(url).host }.getOrNull() ?: "unknown"
+                                    onDiagnostic("بدء تنزيل من المتصفح", "host=$host; action=android_view")
+                                    runCatching { viewContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                        .onFailure { onDiagnostic("تعذر فتح رابط التنزيل", "host=$host; reason=${it.javaClass.simpleName}") }
+                                }
+                            ).also {
+                                browserView = it
+                                it.tag = page
+                                it.loadUrl(page)
+                                refreshHistory(it)
+                            }
+                        },
+                        update = { view ->
+                            if (view.tag != page) {
+                                view.tag = page
+                                view.loadUrl(page)
+                                refreshHistory(view)
                             }
                         }
-                        if (capturedPanelExpanded) {
-                            Spacer(Modifier.height(6.dp))
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = screenHeight * 0.4f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                capturedGroups.forEach { group ->
-                                    val item = group.master
-                                    val itemIdentity = BrowserCapturedMediaPolicy.identity(item.frameId, item.frameUrl ?: item.referer, item.url)
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(11.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surface
-                                        )
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text("${item.host} • ${item.type}", style = MaterialTheme.typography.labelLarge)
-                                                    Text(item.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Button(onClick = { selectedCapturedMedia = item }, shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
-                                                    OutlinedButton(onClick = {
-                                                        clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(item)))
-                                                    }, shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
-                                                }
-                                            }
-                                            if (group.variants.isNotEmpty()) {
-                                                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text("خيارات الجودة", style = MaterialTheme.typography.labelMedium)
-                                                    group.variants.forEach { variant ->
-                                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                                            Text(variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url))
-                                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                                Button(onClick = { selectedCapturedMedia = variant }) { Text("شغّل") }
-                                                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }) { Text("نسخ") }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            TextButton(onClick = { expandedCapturedMediaId = if (expandedCapturedMediaId == itemIdentity) null else itemIdentity }) {
-                                                Text(if (expandedCapturedMediaId == itemIdentity) "إخفاء تفاصيل الطلب" else "تفاصيل الطلب")
-                                            }
-                                            if (expandedCapturedMediaId == itemIdentity) {
-                                                SelectionContainer {
-                                                    Column(Modifier.fillMaxWidth()) {
-                                                        listOf(
-                                                            "URL: ${item.url}",
-                                                            "Referer: ${item.referer.ifBlank { "—" }}",
-                                                            "Origin: ${item.origin.ifBlank { "—" }}",
-                                                            "User-Agent: ${item.userAgent.ifBlank { "—" }}",
-                                                            "Cookie: ${item.cookies.ifBlank { "—" }}",
-                                                            "Frame ID: ${item.frameId ?: "—"}",
-                                                            "Parent frame ID: ${item.parentFrameId ?: "—"}",
-                                                            "Frame URL: ${item.frameUrl ?: "—"}",
-                                                            "Frame origin: ${item.frameOrigin ?: "—"}",
-                                                            "Main frame: ${item.frameIsMainFrame?.toString() ?: "—"}",
-                                                            "HLS master: ${item.playlistParentUrl ?: "—"}"
-                                                        ).forEach { line ->
-                                                            Text(line, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-                                                        }
-                                                        item.customHeaders.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (name, value) ->
-                                                            Text("$name: $value", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-                                                        }
-                                                    }
-                                                }
-                                                Text("انسخ بيانات الطلب مع أمر ffplay. يختلف دعم الرؤوس بين المشغلات الخارجية.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
+                    )
+                }
+                if (capturedMedia.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+                            .heightIn(max = screenHeight * 0.4f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${captureCounts.mediaCount} وسائط • ${captureCounts.qualityCount} جودة",
+                                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TextButton(onClick = { capturedPanelExpanded = !capturedPanelExpanded }) {
+                                    Text(if (capturedPanelExpanded) "إخفاء" else "عرض")
+                                }
+                            }
+                            if (capturedPanelExpanded) {
+                                Column(Modifier.fillMaxWidth().heightIn(max = screenHeight * 0.34f).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    capturedGroups.forEach { group ->
+                                        CapturedMediaRow(group.master,
+                                            onPlay = { selectedCapturedMedia = group.master },
+                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) })
+                                        group.variants.forEach { variant ->
+                                            CapturedMediaRow(variant,
+                                                qualityLabel = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url),
+                                                onPlay = { selectedCapturedMedia = variant },
+                                                onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) })
                                         }
                                     }
                                 }
@@ -302,52 +272,6 @@ fun WebsiteBrowserScreen(
                         }
                     }
                 }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            val page = currentUrl
-            if (page == null) {
-                Surface(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Column(Modifier.padding(20.dp)) {
-                        Text("أدخل عنوان موقع لفتحه داخل MediaFlow.")
-                    }
-                }
-            } else {
-                AndroidView(
-                    modifier = Modifier.weight(1f).fillMaxWidth().heightIn(min = 180.dp),
-                    factory = { viewContext ->
-                        createBrowserWebView(
-                            context = viewContext,
-                            onMediaRequest = onMediaRequest,
-                            onHistoryChanged = { view -> refreshHistory(view) },
-                            onDownload = { url ->
-                                val host = runCatching { URI(url).host }.getOrNull() ?: "unknown"
-                                onDiagnostic("بدء تنزيل من المتصفح", "host=$host; action=android_view")
-                                runCatching {
-                                    viewContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }.onFailure {
-                                    onDiagnostic("تعذر فتح رابط التنزيل", "host=$host; reason=${it.javaClass.simpleName}")
-                                }
-                            }
-                        ).also {
-                            browserView = it
-                            it.tag = page
-                            it.loadUrl(page)
-                            refreshHistory(it)
-                        }
-                    },
-                    update = { view ->
-                        if (view.tag != page) {
-                            view.tag = page
-                            view.loadUrl(page)
-                            refreshHistory(view)
-                        }
-                    }
-                )
             }
         }
     }
@@ -357,6 +281,26 @@ fun WebsiteBrowserScreen(
             media = media,
             onDismiss = { selectedCapturedMedia = null }
         )
+    }
+}
+
+@Composable
+private fun CapturedMediaRow(
+    media: CapturedMediaRequest,
+    qualityLabel: String? = null,
+    onPlay: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            val title = "${media.host} • ${media.type}" + qualityLabel?.let { " • $it" }.orEmpty()
+            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(BrowserCapturedMediaPolicy.displayName(media.url),
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Button(onClick = onPlay, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
+        OutlinedButton(onClick = onCopy, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
     }
 }
 

@@ -88,6 +88,46 @@ class BrowserCapturedMediaPolicyTest {
 """))
     }
 
+    @Test fun numericNameUsesResolutionHeightInsteadOfBareNumber() {
+        val parsed = BrowserHlsManifestParser.parse("https://cdn.example/master.m3u8",
+            """#EXTM3U
+#EXT-X-STREAM-INF:NAME="720",BANDWIDTH=2500000,RESOLUTION=1280x720
+720.m3u8
+""")
+        assertEquals("720p", parsed.single().label)
+    }
+
+    @Test fun numericNameWithoutResolutionFallsBackToBandwidthKbps() {
+        val parsed = BrowserHlsManifestParser.parse("https://cdn.example/master.m3u8",
+            """#EXTM3U
+#EXT-X-STREAM-INF:NAME="480",BANDWIDTH=1250000
+480.m3u8
+""")
+        assertEquals("1250 kbps", parsed.single().label)
+    }
+
+    @Test fun descriptiveNameIsKeptWhenResolutionIsMissing() {
+        val parsed = BrowserHlsManifestParser.parse("https://cdn.example/master.m3u8",
+            """#EXTM3U
+#EXT-X-STREAM-INF:NAME="Full HD",BANDWIDTH=2500000
+full.m3u8
+""")
+        assertEquals("Full HD", parsed.single().label)
+    }
+
+    @Test fun countsMediaGroupsAndVariantQualitiesSeparately() {
+        val master = CapturedMediaRequest(host="cdn.example", url="https://cdn.example/master.m3u8",
+            type="m3u8", referer="", userAgent="", cookies="", origin="", frameId="frame-a",
+            frameIsMainFrame=false, parentFrameId=null, frameUrl=null, frameOrigin=null, customHeaders=emptyMap())
+        val variants = listOf(
+            master.copy(url="https://cdn.example/720.m3u8", playlistParentUrl=master.url, qualityLabel="720p"),
+            master.copy(url="https://cdn.example/480.m3u8", playlistParentUrl=master.url, qualityLabel="480p")
+        )
+        val other = master.copy(url="https://cdn.example/movie.mp4", type="mp4")
+        val groups = BrowserCapturedMediaPolicy.groups(listOf(master) + variants + other)
+        assertEquals(CapturedMediaCounts(2, 2), BrowserCapturedMediaPolicy.counts(groups))
+    }
+
     @Test fun ignoresSegmentsAndDeduplicatesHlsVariantUris() {
         val parsed = BrowserHlsManifestParser.parse("https://cdn.example/master.m3u8",
             """#EXTM3U
