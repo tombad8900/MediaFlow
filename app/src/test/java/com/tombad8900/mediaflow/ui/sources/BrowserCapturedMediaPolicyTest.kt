@@ -141,6 +141,15 @@ low.m3u8
         assertEquals(1, parsed.size)
     }
 
+    @Test fun clearsCapturedItemsOnlyWhenRegistrableSiteChanges() {
+        val current = BrowserNavigationPolicy.registrableDomain("https://www.example.com/watch")
+        val sameSite = BrowserNavigationPolicy.registrableDomain("https://cdn.example.com/player")
+        val otherSite = BrowserNavigationPolicy.registrableDomain("https://video.test/watch")
+        assertFalse(BrowserNavigationPolicy.shouldClearCapturedMedia(current, sameSite))
+        assertTrue(BrowserNavigationPolicy.shouldClearCapturedMedia(current, otherSite))
+        assertFalse(BrowserNavigationPolicy.shouldClearCapturedMedia(null, otherSite))
+    }
+
     @Test fun normalizesEnteredUrlAndChecksRegistrableDomainsAndGestures() {
         assertEquals("https://example.com/watch", BrowserNavigationPolicy.normalizeUrl("example.com/watch"))
         assertEquals("example.co.uk", BrowserNavigationPolicy.registrableDomain("https://cdn.example.co.uk/a"))

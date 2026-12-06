@@ -14,6 +14,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
@@ -48,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +103,7 @@ fun WebsiteBrowserScreen(
     val capturedGroups = BrowserCapturedMediaPolicy.groups(capturedMedia)
     val captureCounts = BrowserCapturedMediaPolicy.counts(capturedGroups)
     var capturedPanelExpanded by rememberSaveable { mutableStateOf(false) }
+    var captureSite by remember { mutableStateOf<String?>(null) }
     var selectedCapturedMedia by remember { mutableStateOf<CapturedMediaRequest?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -180,6 +181,9 @@ fun WebsiteBrowserScreen(
                             error = "أدخل رابط HTTP أو HTTPS صالحًا."
                         } else {
                             address = normalized
+                            capturedMedia.clear()
+                            selectedCapturedMedia = null
+                            captureSite = BrowserNavigationPolicy.registrableDomain(normalized)
                             currentUrl = normalized
                             browserView?.let { view ->
                                 view.tag = normalized
@@ -215,6 +219,14 @@ fun WebsiteBrowserScreen(
                                 context = viewContext,
                                 onMediaRequest = onMediaRequest,
                                 onHistoryChanged = { view -> refreshHistory(view) },
+                                onMainFrameUrlChanged = { navigatedUrl ->
+                                    val nextSite = BrowserNavigationPolicy.registrableDomain(navigatedUrl)
+                                    if (BrowserNavigationPolicy.shouldClearCapturedMedia(captureSite, nextSite)) {
+                                        capturedMedia.clear()
+                                        selectedCapturedMedia = null
+                                    }
+                                    captureSite = nextSite
+                                },
                                 onDownload = { url ->
                                     val host = runCatching { URI(url).host }.getOrNull() ?: "unknown"
                                     onDiagnostic("بدء تنزيل من المتصفح", "host=$host; action=android_view")
@@ -257,14 +269,25 @@ fun WebsiteBrowserScreen(
                                 Column(Modifier.fillMaxWidth().heightIn(max = screenHeight * 0.34f).verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     capturedGroups.forEach { group ->
-                                        CapturedMediaRow(group.master,
+                                        CapturedMediaRow(
+                                            media = group.master,
                                             onPlay = { selectedCapturedMedia = group.master },
-                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) })
-                                        group.variants.forEach { variant ->
-                                            CapturedMediaRow(variant,
-                                                qualityLabel = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url),
-                                                onPlay = { selectedCapturedMedia = variant },
-                                                onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) })
+                                            onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(group.master))) }
+                                        )
+                                        if (group.variants.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                group.variants.forEach { variant ->
+                                                    CapturedQualityOption(
+                                                        label = variant.qualityLabel ?: BrowserCapturedMediaPolicy.playlistLabel(variant.url),
+                                                        onPlay = { selectedCapturedMedia = variant },
+                                                        onCopy = { clipboard.setText(AnnotatedString(CapturedMediaExportFormatter.format(variant))) }
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -287,20 +310,28 @@ fun WebsiteBrowserScreen(
 @Composable
 private fun CapturedMediaRow(
     media: CapturedMediaRequest,
-    qualityLabel: String? = null,
     onPlay: () -> Unit,
     onCopy: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            val title = "${media.host} • ${media.type}" + qualityLabel?.let { " • $it" }.orEmpty()
-            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(BrowserCapturedMediaPolicy.displayName(media.url),
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("${media.host} • ${media.type}", style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Button(onClick = onPlay, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
         OutlinedButton(onClick = onCopy, modifier = Modifier.width(72.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
+    }
+}
+
+@Composable
+private fun CapturedQualityOption(label: String, onPlay: () -> Unit, onCopy: () -> Unit) {
+    Row(modifier = Modifier.width(244.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium)
+        Button(onClick = onPlay, modifier = Modifier.width(66.dp), shape = RoundedCornerShape(10.dp)) { Text("شغّل") }
+        OutlinedButton(onClick = onCopy, modifier = Modifier.width(66.dp), shape = RoundedCornerShape(10.dp)) { Text("نسخ") }
     }
 }
 
@@ -392,7 +423,8 @@ private fun createBrowserWebView(
     context: android.content.Context,
     onMediaRequest: (CapturedMediaRequest) -> Unit,
     onDownload: (String) -> Unit,
-    onHistoryChanged: (WebView) -> Unit
+    onHistoryChanged: (WebView) -> Unit,
+    onMainFrameUrlChanged: (String) -> Unit
 ): WebView {
     return WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -414,7 +446,7 @@ private fun createBrowserWebView(
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
         }
         val browserUserAgent = settings.userAgentString
-        installMediaObservation(this, browserUserAgent, onMediaRequest, onHistoryChanged)
+        installMediaObservation(this, browserUserAgent, onMediaRequest, onHistoryChanged, onMainFrameUrlChanged)
         setDownloadListener(DownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
                 onDownload(url)
@@ -473,7 +505,8 @@ private fun installMediaObservation(
     webView: WebView,
     userAgentFallback: String,
     onMediaRequest: (CapturedMediaRequest) -> Unit,
-    onHistoryChanged: (WebView) -> Unit
+    onHistoryChanged: (WebView) -> Unit,
+    onMainFrameUrlChanged: (String) -> Unit
 ) {
     val frameContexts = BrowserFrameContextRegistry()
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
@@ -507,6 +540,10 @@ private fun installMediaObservation(
     }
 
     webView.webViewClient = object : WebViewClient() {
+        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            url?.let(onMainFrameUrlChanged)
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             if (view != null) onHistoryChanged(view)
         }

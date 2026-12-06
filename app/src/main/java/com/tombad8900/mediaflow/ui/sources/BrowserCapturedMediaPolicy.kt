@@ -161,6 +161,9 @@ internal object BrowserNavigationPolicy {
         val suffix = labels.takeLast(2).joinToString(".")
         return labels.takeLast(if (suffix in multiLabelSuffixes) minOf(3, labels.size) else 2).joinToString(".")
     }
+    fun shouldClearCapturedMedia(currentSite: String?, targetSite: String?): Boolean =
+        currentSite != null && targetSite != null && currentSite != targetSite
+
     fun shouldBlockMainFrameNavigation(currentUrl: String, targetUrl: String, hasGesture: Boolean): Boolean {
         if (hasGesture) return false
         val current = registrableDomain(currentUrl) ?: return false

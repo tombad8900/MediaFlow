@@ -356,3 +356,14 @@ The user clarified that MediaFlow should use Brave's filter lists only, not embe
 - Tests: added JVM tests for numeric NAME with resolution, numeric NAME with bandwidth fallback, descriptive NAME fallback, and media/quality counts.
 - Preserved: full raw URL and header values in Copy formatter; Play on master and every variant; no protection detection, signing-key/token-renewal changes, unrelated work, or merge to main.
 - Complete: No.
+
+
+## 2026-12-06 — Step 3d follow-up: compact horizontal qualities and per-site capture reset
+
+- Status: جاري — small follow-up commit on `chatgpt/webhook-mediaflow-batch1`; new CI and device verification pending.
+- Baseline: `09826c620b394c0dee8c99a4d4b1b248d85cf24a`; prior CI run `47590680105` completed successfully and published artifact `15962203901`.
+- Clarifications implemented: capture rows contain only host/type (or quality label) plus Play and Copy; filename text removed; each group's quality options are a horizontal, side-scrollable strip with adjacent Play/Copy controls; explicit Open clears the current capture list; main-frame navigation clears it only when registrable domain changes; same-site navigation retains items.
+- Library entries are not accessed or modified. Copy formatter remains untouched and unredacted.
+- Tests: added coverage for same-site retention and cross-site clearing.
+- API/call-site audit: pending final pre-commit check.
+- Complete: No.
