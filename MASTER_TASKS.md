@@ -163,3 +163,18 @@ The current player WebView uses a hard-coded host denylist in `MediaPlayerScreen
 ### 2026-12-05 - Brave default filter integration (first implementation pass)
 
 The user clarified that MediaFlow should use Brave's filter lists only, not embed the Brave browser. Inspected Brave's official `adblock-resources/filter_lists/list_catalog.json`; selected only the two default subscription groups: `Brave Default Adblock Filters` and `Brave Default Privacy Filters`, which provide EasyList, EasyPrivacy, Brave Unbreak/Specific/Social/Android-specific, and the default uBlock Origin sources. Added `io.github.mlm-games:adblock:0.1.3` (MPL-2.0 JNI wrapper around Brave adblock-rust) and changed GitHub Actions to JDK 21 as required by that wrapper. Added `BraveFilterManager.kt` to fetch/cache Brave's default catalog subscriptions, load the bundled resources, compile/cache the filter engine, and refresh stale lists. Updated player WebView interception to consult Brave rules, inject cosmetic CSS/scriptlets, honor filter redirects where the engine returns data URLs, and preserve media requests from blocking; the prior host denylist remains only as a fallback when the engine is unavailable. Bumped versionCode to 7. Build and runtime validation are pending. Important risk: the JNI wrapper is a relatively new dependency; CI must prove artifact resolution and APK packaging, then device testing must confirm the native library loads on arm64 and does not break player playback.
+
+### 2026-12-09 - Layer 1: generic page reader (Instinct)
+
+The user asked (Dec 9 00:37, restated 15:35) for the page-reader layer first: given a URL, fetch it, list every server or embed source the page carries, then the player. Built `PageReader` (pure Kotlin + jsoup, no Android dependencies) as layer 1 and routed the HTTP extractor through it.
+
+What it reads: `iframe`/`embed`/`object`/`video`/`source` and any element carrying `data-embed-url`, `data-player`, `data-video`, `data-file`, `data-stream`, `data-iframe`, `data-url`, `data-src`; `og:video`, `og:video:url`, `og:video:secure_url`, `twitter:player`, `embedUrl`, `contentUrl`; inline-script media URLs including JSON-escaped ones (`\/`), and quoted player URLs under a player key; the same page's watch variant (same path, query added or overridden). Output is a clean list, media first, each entry with kind, origin attribute, label and host; `summary` and `preview()` feed the PLAYER_EXTRACT diagnostic.
+
+Two real defects the live pages exposed, now avoided: (1) navigation links to other titles were saved as servers of the current page (maycima's related-movies list produced 10 fake servers) - they now go to `PageReader.relatedPlayerLinks` and never into candidates; (2) `og:video:type|width|height` were read as player URLs.
+
+Verified locally: 22/22 JVM unit tests (new `PageReaderTest`, 13 cases; existing extractor tests kept, anchor contract updated) and live runs of the real `HttpPlayerExtractor` path on JDK 11 with the app's own jars:
+- `maycima.co/watch.php?vid=009b547500` -> 3 candidates: its own `embed.php`, `videos.php`, and the `1vid.xyz` player reached on the hop; the 10 related-movie links excluded.
+- `3iskk.xyz/watch/episodes/serie-anne-yarisi-season-1-episode-11/` -> 1 candidate: the site's `/embed/` endpoint, found in the page's JSON-LD `embedUrl`; 11 navigation links excluded.
+- w3schools html5 video page -> `method=http`, 2 direct media files with HEAD sizes (mov_bbb.mp4 788493 B, mov_bbb.ogg 614492 B).
+
+Known boundary, unchanged and documented: pages whose players exist only after JavaScript (1vid.xyz, 3isk's `/embed/`, wsflix) yield no static sources and still need the hidden WebView fallback. versionCode is now 8. CI verification pending.

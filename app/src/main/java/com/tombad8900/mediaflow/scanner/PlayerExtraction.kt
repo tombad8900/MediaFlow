@@ -108,30 +108,43 @@ class HttpPlayerExtractor(
         val firstPage = fetch(pageUrl)
             ?: return PlayerExtractionResult(emptyList(), "http-error", "fetch failed for title page")
         val collected = linkedMapOf<String, PlayerCandidate>()
-        parseCandidates(firstPage.html, firstPage.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
+        // Layer 1: the generic page reader lists every source this page carries.
+        val firstRead = PageReader.read(firstPage.html, firstPage.finalUrl)
+        firstRead.sources.forEach {
+            collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind)))
+        }
         if (collected.values.any { it.kind == "media" }) {
-            return PlayerExtractionResult(withSizes(collected.values.take(maxCandidates), firstPage.finalUrl), "http", "page=${firstPage.finalUrl}; candidates=${collected.size}")
+            return PlayerExtractionResult(
+                withSizes(collected.values.take(maxCandidates), firstPage.finalUrl), "http",
+                "page=${firstPage.finalUrl}; candidates=${collected.size}; reader=${firstRead.summary}; top=${firstRead.preview()}"
+            )
         }
         // Try up to three player-page/watch-variant hops until playable media appears.
         val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
         var referer = firstPage.finalUrl
         val tried = mutableListOf<String>()
+        var hopSummary = ""
         for (hop in hops) {
             val page = fetch(hop.url, referer = referer) ?: continue
             tried.add(page.finalUrl)
             referer = page.finalUrl
-            parseCandidates(page.html, page.finalUrl).forEach { collected.putIfAbsent("${it.kind}|${it.url}", it) }
+            val read = PageReader.read(page.html, page.finalUrl)
+            hopSummary = read.summary
+            read.sources.forEach {
+                collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind)))
+            }
             if (collected.values.any { it.kind == "media" }) {
                 return PlayerExtractionResult(
                     withSizes(collected.values.take(maxCandidates), page.finalUrl), "http",
-                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}"
+                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}; reader=$hopSummary"
                 )
             }
         }
         return PlayerExtractionResult(
             collected.values.take(maxCandidates),
             if (collected.isEmpty()) "http-empty" else "http-partial",
-            "no media after ${tried.size} hops; candidates=${collected.size}"
+            "no media after ${tried.size} hops; candidates=${collected.size}; " +
+                "reader=${hopSummary.ifBlank { firstRead.summary }}; top=${firstRead.preview()}"
         )
     }
 
@@ -155,46 +168,21 @@ class HttpPlayerExtractor(
         }
     }.getOrNull()
 
-    /** Pure HTML candidate extraction; also covered by JVM unit tests. */
-    fun parseCandidates(html: String, baseUrl: String): List<PlayerCandidate> {
-        val found = LinkedHashMap<String, PlayerCandidate>()
-        fun add(raw: String?, kind: String) {
-            if (raw.isNullOrBlank()) return
-            val resolved = runCatching { java.net.URI(baseUrl).resolve(raw.trim()).toASCIIString() }.getOrNull()
-                ?: return
-            if (!resolved.startsWith("http://") && !resolved.startsWith("https://")) return
-            found.putIfAbsent("$kind|$resolved", PlayerCandidate(resolved, kind))
+    /**
+     * Pure HTML candidate extraction; also covered by JVM unit tests.
+     *
+     * Delegates to [PageReader] (layer 1, the generic page reader) and maps its three
+     * kinds onto the app's two candidate kinds: a direct media resource, or a page that
+     * may carry media. Navigation links to other titles are deliberately left out: they
+     * are not servers of this page.
+     */
+    fun parseCandidates(html: String, baseUrl: String): List<PlayerCandidate> =
+        PageReader.read(html, baseUrl).sources.map { source ->
+            PlayerCandidate(source.url, candidateKind(source.kind))
         }
 
-        val document = Jsoup.parse(html, baseUrl)
-        document.select("iframe[src], iframe[data-src], video[src], video source[src], source[src], embed[src], object[data]").forEach { element ->
-            val tag = element.tagName().lowercase(Locale.ROOT)
-            val value = element.attr("src").ifBlank { element.attr("data-src").ifBlank { element.attr("data") } }
-            add(value, if (tag == "video" || tag == "source") "media" else "player_page")
-        }
-        val baseUri = runCatching { java.net.URI(baseUrl) }.getOrNull()
-        document.select("a[href]").forEach { anchor ->
-            val href = anchor.absUrl("href")
-            if (href.isBlank()) return@forEach
-            val uri = runCatching { java.net.URI(href) }.getOrNull() ?: return@forEach
-            val path = uri.path.orEmpty()
-            if (Regex("(player|embed|watch|play|stream|vod)", RegexOption.IGNORE_CASE).containsMatchIn(path)) {
-                add(href, "player_page")
-                return@forEach
-            }
-            // Watch variant: same page path with an added or changed query
-            // (e.g. ?vod=1080p) - many sites expose the player only there.
-            if (baseUri != null && !uri.rawQuery.isNullOrBlank() &&
-                path == baseUri.path.orEmpty() && uri.rawQuery != baseUri.rawQuery
-            ) {
-                add(href, "player_page")
-            }
-        }
-        MEDIA_URL_REGEX.findAll(html.replace("\\/", "/")).forEach { match ->
-            add(match.value, "media")
-        }
-        return found.values.toList()
-    }
+    private fun candidateKind(kind: String): String =
+        if (kind == PageSource.KIND_MEDIA) "media" else "player_page"
 
     private data class FetchedPage(val html: String, val finalUrl: String)
 

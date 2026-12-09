@@ -41,10 +41,14 @@ class HttpPlayerExtractorTest {
     }
 
     @Test
-    fun `watch anchors become player pages`() {
+    fun `watch anchors to another page are navigation, not servers of this page`() {
+        // A link to a different watch page is how sites navigate between titles.
+        // It must not become a saved server for the title being read (layer 1 keeps it
+        // in PageReadResult.relatedPlayerLinks instead).
         val html = """<a href="https://example.com/watch/99">مشاهدة</a>"""
         val result = extractor.parseCandidates(html, base)
-        assertTrue(result.any { it.kind == "player_page" && it.url == "https://example.com/watch/99" })
+        assertTrue(result.isEmpty())
+        assertTrue(PageReader.read(html, base).relatedPlayerLinks.any { it.url == "https://example.com/watch/99" })
     }
 
     @Test
