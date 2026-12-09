@@ -226,3 +226,13 @@ Every build so far was signed by the key the CI runner happened to generate for 
 - `android.yml` prints the signing certificate of the built APK, so every run shows its fingerprint in the log.
 
 The first build signed with this key still needs one uninstall, because the previous builds carry a different certificate. After that, every build installs over the one before it. versionCode is now 11.
+
+### 2026-12-09 - The fallback reads the network, not only the DOM (Instinct)
+
+Reading the DOM after a load misses whatever a page builds from a request it makes later: an iframe document, the call that returns a source list, the media manifest itself. The hidden WebView already intercepted every request (to block ad hosts); it now classifies each one on the way past.
+
+- new `RequestClassifier` (pure Kotlin, unit-tested): media files by extension in the path, then assets are dropped, then a media file named in the query, then a document request (an `Accept: text/html` header, a `.php`/`.html`/`.aspx`/`.jsp`/`.cgi` path, or a path with no extension at all, which is a route or an API answer).
+- `HiddenWebViewExtractor.shouldInterceptRequest` records what the classifier accepts, so a player that only ever appears as a request is captured without any DOM cooperation. The diagnostic detail now carries `requests=` and `net=` next to the existing counters.
+- 5 new `RequestClassifierTest` cases: media with and without a query, a document request, an API route, assets and data files dropped, the page itself and non-http schemes skipped, and a thumbnail whose query mentions a video file still dropped.
+
+Unit tests: 27/27. versionCode is now 12.

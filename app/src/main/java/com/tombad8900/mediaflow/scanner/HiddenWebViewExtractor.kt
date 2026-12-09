@@ -41,6 +41,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             val collected = linkedMapOf<String, PlayerCandidate>()
             var blockedRequests = 0
             var blockedNavigations = 0
+            var requestsSeen = 0
+            var requestsKept = 0
             var titlePage = true
             var probePending = false
             var activatedOnThisPage = false
@@ -64,7 +66,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         PlayerExtractionResult(
                             candidates = collected.values.toList().take(20),
                             method = method,
-                            detail = "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
+                            detail = "requests=$requestsSeen; net=$requestsKept; " +
+                                "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
                                 "hops=$hops; activations=$activations; " +
                                 "lastUrl=${runCatching { webView.url }.getOrNull().orEmpty()}; " +
                                 "title=${runCatching { webView.title }.getOrNull().orEmpty().take(60)}; $note"
@@ -159,10 +162,24 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 }
 
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                    val host = request?.url?.host?.lowercase(Locale.ROOT) ?: return null
+                    val url = request?.url?.toString() ?: return null
+                    val host = request.url.host?.lowercase(Locale.ROOT) ?: return null
                     if (isBlockedHost(host)) {
                         blockedRequests++
                         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                    // Every request the page makes passes through here, including the
+                    // documents iframes load and the calls that bring a source list.
+                    // That is what a page builds with JavaScript, seen without reading
+                    // the DOM at all.
+                    if (!completed) {
+                        requestsSeen++
+                        val accept = runCatching { request.requestHeaders?.get("Accept") }.getOrNull()
+                        val kind = RequestClassifier.classify(url, accept, pageUrl)
+                        if (kind != null && !collected.containsKey("$kind|$url")) {
+                            collected["$kind|$url"] = PlayerCandidate(url, kind)
+                            requestsKept++
+                        }
                     }
                     return null
                 }
