@@ -12,7 +12,7 @@ android {
         applicationId = "com.tombad8900.mediaflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
+        versionCode = 13
         versionName = "0.2.0+${gitCommitSha()}"
     }
 

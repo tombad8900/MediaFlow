@@ -236,3 +236,17 @@ Reading the DOM after a load misses whatever a page builds from a request it mak
 - 5 new `RequestClassifierTest` cases: media with and without a query, a document request, an API route, assets and data files dropped, the page itself and non-http schemes skipped, and a thumbnail whose query mentions a video file still dropped.
 
 Unit tests: 27/27. versionCode is now 12.
+
+### 2026-12-09 - Honest batch counters, a chain that starts from the WebView, and HTTP failures that say why (Instinct)
+
+His batch on 0.2.0+cc38c3b processed 32 titles: every one reported 11-20 references, all `playerPageCandidates`, `mediaCandidates=0`, `hops=0`, and every one also reported `http=http-error:0c`. Two separate faults.
+
+1. The batch counter lied by being narrow. `بمشغلات` counted titles with a saved direct media link (`mediaUrl != null`), so a title with twenty saved player pages read as "بلا مشغلات". Both numbers were true and neither was useful.
+2. The chain never started. The hop was chosen from the DOM candidates of the page just loaded, while on this site every reference comes from the network side (the title page's own markup carries nothing and HTTP is refused), so the list the planner looked at was empty and `hops` stayed 0. The HTTP failure was also reported as a bare `0c` with no reason.
+
+Changes:
+- `BatchOutcome` (pure, unit-tested) decides one title's result from what was actually saved: a direct link, player pages only, or nothing. The batch reports all three plus a separate count of references dropped because their link was temporary or signed, in the UI and in the `PLAYER_BATCH` line.
+- `HopPlanner` is fed every candidate the WebView collected, DOM and network alike, so a chain starts from WebView-captured references when HTTP finds nothing. Budget stays 3; never the title page, never the page already open, never an ad host.
+- `HttpPlayerExtractor` returns a reason for every failure (status code, content type, oversize body, exception name and message) and lists the failures of the hops it skipped; the engine keeps that reason in the combined `http=` field instead of a bare `0c`.
+
+Unit tests: 43/43, including 4 new `BatchOutcomeTest` cases. versionCode is now 13.

@@ -306,7 +306,10 @@ private fun BatchCard(
             when {
                 state.running -> {
                     Text(
-                        "التقدم: ${state.processed} من ${state.total} • بمشغلات ${state.succeeded} • بلا مشغلات ${state.noPlayers} • فشل ${state.failed}" +
+                        "التقدم: ${state.processed} من ${state.total} • " +
+                            "بروابط مباشرة ${state.withDirectMedia} • بصفحات مشغلات فقط ${state.playerPagesOnly} • " +
+                            "بلا شيء ${state.withNothing} • فشل ${state.failed}" +
+                            (if (state.temporaryDropped > 0) " • روابط مؤقتة لم تُحفظ ${state.temporaryDropped}" else "") +
                             if (state.paused) " (متوقف مؤقتًا)" else "",
                         color = Teal,
                         style = MaterialTheme.typography.bodyMedium
@@ -326,7 +329,10 @@ private fun BatchCard(
                 else -> {
                     if (state.finished || state.cancelled || state.processed > 0) {
                         Text(
-                            "آخر دفعة: عولج ${state.processed} من ${state.total} • بمشغلات ${state.succeeded} • بلا مشغلات ${state.noPlayers} • فشل ${state.failed}" +
+                            "آخر دفعة: عولج ${state.processed} من ${state.total} • " +
+                                "بروابط مباشرة ${state.withDirectMedia} • بصفحات مشغلات فقط ${state.playerPagesOnly} • " +
+                                "بلا شيء ${state.withNothing} • فشل ${state.failed}" +
+                                (if (state.temporaryDropped > 0) " • روابط مؤقتة لم تُحفظ ${state.temporaryDropped}" else "") +
                                 if (state.cancelled) " (أُلغيت)" else "",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall

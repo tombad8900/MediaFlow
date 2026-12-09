@@ -79,13 +79,23 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         return exported
     }
 
+    /** What one save pass actually wrote, so callers can count honestly. */
+    data class SaveSummary(
+        val filePath: String?,
+        val savedPlayers: Int,
+        val directMediaSaved: Int,
+        val savedPlayerPages: Int,
+        /** References dropped because their link was temporary or signed. */
+        val temporaryDropped: Int
+    )
+
     /** Persist candidates for one saved title and regenerate its independent JSON file. */
     suspend fun savePlayerCandidates(
         context: Context,
         sourceId: Long,
         titlePageUrl: String,
         candidates: List<PlayerCandidate>
-    ): String? {
+    ): SaveSummary? {
         val title = titles.findByPageUrl(titlePageUrl) ?: return null
         if (sourceDao.findById(sourceId) == null) return null
         var temporaryCount = 0
@@ -141,7 +151,13 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             },
             "titleId=${title.id}; candidates=${candidates.size}; mediaCandidates=${mediaCandidates.size}; playerPageCandidates=${playerPageCandidates.size}; safeMediaCandidates=$safeMediaCandidates; directMediaSaved=$directMediaSaved; savedPlayerPages=$savedPlayerPages; savedPlayers=${titlePlayers.size}; likelySamples=$sampleCount; temporaryReferencesRedacted=$temporaryCount; file=${exported.displayPath}; privateFallback=${exported.privateFallback}"
         )
-        return exported.displayPath
+        return SaveSummary(
+            filePath = exported.displayPath,
+            savedPlayers = titlePlayers.size,
+            directMediaSaved = directMediaSaved,
+            savedPlayerPages = savedPlayerPages,
+            temporaryDropped = temporaryCount
+        )
     }
 
     /** Per-title extraction metrics for the acceptance log line. */
@@ -152,7 +168,10 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
         val mediaCandidates: Int,
         val playerPageCandidates: Int,
         val directMediaSaved: Int,
+        val savedPlayerPages: Int,
         val savedPlayers: Int,
+        /** References dropped because their link was temporary or signed. */
+        val temporaryReferences: Int,
         val durationSec: Double,
         val filePath: String?,
         val method: String
@@ -171,13 +190,14 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     ): TitleExtractionSummary {
         val startedAt = System.currentTimeMillis()
         val result = engine.extractPlayers(title.pageUrl.orEmpty())
-        val filePath = savePlayerCandidates(
+        val save = savePlayerCandidates(
             context = context,
             sourceId = sourceId,
             titlePageUrl = title.pageUrl.orEmpty(),
             candidates = result.candidates
         )
-        val savedPlayers = players.findForTitle(title.id).size
+        val filePath = save?.filePath
+        val savedPlayers = save?.savedPlayers ?: players.findForTitle(title.id).size
         val durationSec = (System.currentTimeMillis() - startedAt) / 1000.0
         logDiagnostic(
             if (players.findForTitle(title.id).none { it.mediaUrl != null }) "WARNING" else "SUCCESS",
@@ -185,6 +205,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             "سطر قبول استخراج عمل",
             "titleId=${title.id}; candidates=${result.candidates.size}; mediaCandidates=${result.candidates.count { it.kind == "media" }}; " +
                 "playerPageCandidates=${result.candidates.count { it.kind == "player_page" }}; directMediaSaved=${players.findForTitle(title.id).count { it.mediaUrl != null }}; savedPlayers=$savedPlayers; " +
+                "savedPlayerPages=${save?.savedPlayerPages ?: 0}; temporaryDropped=${save?.temporaryDropped ?: 0}; " +
                 "durationSec=${"%.1f".format(java.util.Locale.US, durationSec)}; method=${result.method}; " +
                 "file=${filePath ?: "none"}; ${result.detail}"
         )
@@ -195,7 +216,9 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             mediaCandidates = result.candidates.count { it.kind == "media" },
             playerPageCandidates = result.candidates.count { it.kind == "player_page" },
             directMediaSaved = players.findForTitle(title.id).count { it.mediaUrl != null },
+            savedPlayerPages = save?.savedPlayerPages ?: 0,
             savedPlayers = savedPlayers,
+            temporaryReferences = save?.temporaryDropped ?: 0,
             durationSec = durationSec,
             filePath = filePath,
             method = result.method

@@ -23,8 +23,14 @@ object PlayerBatchController {
         val paused: Boolean = false,
         val total: Int = 0,
         val processed: Int = 0,
-        val succeeded: Int = 0,
-        val noPlayers: Int = 0,
+        /** Titles with at least one saved direct media link. */
+        val withDirectMedia: Int = 0,
+        /** Titles with saved player pages but no direct link yet. */
+        val playerPagesOnly: Int = 0,
+        /** Titles where nothing usable was saved. */
+        val withNothing: Int = 0,
+        /** References dropped across the run because their link was temporary or signed. */
+        val temporaryDropped: Int = 0,
         val failed: Int = 0,
         val currentTitle: String? = null,
         val lastFile: String? = null,
@@ -53,8 +59,10 @@ object PlayerBatchController {
                 "total=${titles.size}; rateLimitMs=$RATE_LIMIT_MS"
             )
             var processed = 0
-            var succeeded = 0
-            var noPlayers = 0
+            var withDirectMedia = 0
+            var playerPagesOnly = 0
+            var withNothing = 0
+            var temporaryDropped = 0
             var failed = 0
             for (title in titles) {
                 while (pauseRequested && !cancelRequested) delay(500)
@@ -69,7 +77,12 @@ object PlayerBatchController {
                         )
                     } else {
                         val summary = repository.extractPlayersForTitle(appContext, engine, title, sourceId)
-                        if (summary.directMediaSaved > 0) succeeded++ else noPlayers++
+                        when (BatchOutcome.of(summary.directMediaSaved, summary.savedPlayerPages)) {
+                            BatchOutcome.DIRECT_MEDIA -> withDirectMedia++
+                            BatchOutcome.PLAYER_PAGES_ONLY -> playerPagesOnly++
+                            BatchOutcome.NOTHING -> withNothing++
+                        }
+                        temporaryDropped += summary.temporaryReferences
                         _state.value = _state.value.copy(lastFile = summary.filePath)
                     }
                 } catch (error: Exception) {
@@ -82,7 +95,12 @@ object PlayerBatchController {
                 }
                 processed++
                 _state.value = _state.value.copy(
-                    processed = processed, succeeded = succeeded, noPlayers = noPlayers, failed = failed
+                    processed = processed,
+                    withDirectMedia = withDirectMedia,
+                    playerPagesOnly = playerPagesOnly,
+                    withNothing = withNothing,
+                    temporaryDropped = temporaryDropped,
+                    failed = failed
                 )
                 if (!cancelRequested) delay(RATE_LIMIT_MS)
             }
@@ -94,7 +112,8 @@ object PlayerBatchController {
             repository.logDiagnostic(
                 if (cancelled) "WARNING" else "SUCCESS", "PLAYER_BATCH",
                 if (cancelled) "أُلغي استخراج الدفعة" else "اكتمل استخراج الدفعة",
-                "processed=$processed; withDirectMedia=$succeeded; playerPagesOnlyOrNone=$noPlayers; failed=$failed; total=${titles.size}"
+                "processed=$processed; withDirectMedia=$withDirectMedia; playerPagesOnly=$playerPagesOnly; " +
+                    "withNothing=$withNothing; temporaryDropped=$temporaryDropped; failed=$failed; total=${titles.size}"
             )
         }
     }

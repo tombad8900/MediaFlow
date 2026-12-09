@@ -43,7 +43,6 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             var blockedNavigations = 0
             var requestsSeen = 0
             var requestsKept = 0
-            var titlePage = true
             var probePending = false
             var activatedOnThisPage = false
             var activations = 0
@@ -97,17 +96,18 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         }
                         return@evaluateJavascript
                     }
-                    val hop = found.firstOrNull {
-                        it.kind == "player_page" && it.url != pageUrl && it.url != currentUrl &&
-                            !isBlockedHost(hostOf(it.url))
-                    }
-                    if (titlePage && hop != null) {
-                        // Player pages are frequently on a different host (embed providers);
-                        // our own explicit hop is allowed there while ad hosts stay blocked.
-                        titlePage = false
+                    // A player page frequently holds one more layer, so a hop is allowed
+                    // from any page we opened ourselves, not only from the title page.
+                    // Player pages are often on a different host (embed providers); our
+                    // own explicit hop is allowed there while ad hosts stay blocked.
+                    // Choose from everything captured, not only from the DOM: on a site
+                    // that refuses plain requests the title page's own markup is empty and
+                    // every reference we hold came from the network side.
+                    val hop = HopPlanner.nextHop(collected.values.toList(), pageUrl, currentUrl) { isBlockedHost(it) }
+                    if (hops < HopPlanner.MAX_HOPS && hop != null) {
                         activatedOnThisPage = false
                         hops++
-                        webView.loadUrl(hop.url, headersFor(currentUrl ?: pageUrl))
+                        webView.loadUrl(hop, headersFor(currentUrl ?: pageUrl))
                         return@evaluateJavascript
                     }
                     // The page carried server links but no player of its own: open them,

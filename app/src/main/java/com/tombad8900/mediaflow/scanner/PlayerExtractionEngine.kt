@@ -39,8 +39,9 @@ class PlayerExtractionEngine(
             }
         if (webViewResult.candidates.any { it.kind == "media" } || httpResult.candidates.isEmpty()) {
             // Keep the HTTP attempt visible in the acceptance log line.
+            val httpReason = if (httpResult.method.startsWith("http-error")) " (${httpResult.detail})" else ""
             return webViewResult.copy(
-                detail = "http=${httpResult.method}:${httpResult.candidates.size}c; " + webViewResult.detail
+                detail = "http=${httpResult.method}:${httpResult.candidates.size}c$httpReason; " + webViewResult.detail
             )
         }
         // The WebView found nothing new; keep the HTTP references instead of dropping them.

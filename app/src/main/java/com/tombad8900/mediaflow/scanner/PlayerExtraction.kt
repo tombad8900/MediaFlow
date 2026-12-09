@@ -116,8 +116,11 @@ class HttpPlayerExtractor(
             val root = java.net.URI(pageUrl)
             fetch("${root.scheme}://${root.rawAuthority}/")
         }
-        val firstPage = fetch(pageUrl)
-            ?: return PlayerExtractionResult(emptyList(), "http-error", "fetch failed for title page")
+        val firstFetch = fetch(pageUrl)
+        if (firstFetch is FetchResult.Failed) {
+            return PlayerExtractionResult(emptyList(), "http-error", "title page: ${firstFetch.reason}")
+        }
+        val firstPage = (firstFetch as FetchResult.Ok).page
         val collected = linkedMapOf<String, PlayerCandidate>()
         // Layer 1: the generic page reader lists every source this page carries.
         val firstRead = PageReader.read(firstPage.html, firstPage.finalUrl)
@@ -134,9 +137,15 @@ class HttpPlayerExtractor(
         val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
         var referer = firstPage.finalUrl
         val tried = mutableListOf<String>()
+        val hopFailures = mutableListOf<String>()
         var hopSummary = ""
         for (hop in hops) {
-            val page = fetch(hop.url, referer = referer) ?: continue
+            val hopFetch = fetch(hop.url, referer = referer)
+            if (hopFetch !is FetchResult.Ok) {
+                hopFailures += "${hostOf(hop.url)}:${(hopFetch as FetchResult.Failed).reason}"
+                continue
+            }
+            val page = hopFetch.page
             tried.add(page.finalUrl)
             referer = page.finalUrl
             val read = PageReader.read(page.html, page.finalUrl)
@@ -155,6 +164,7 @@ class HttpPlayerExtractor(
             collected.values.take(maxCandidates),
             if (collected.isEmpty()) "http-empty" else "http-partial",
             "no media after ${tried.size} hops; candidates=${collected.size}; " +
+                (if (hopFailures.isEmpty()) "" else "hopFailures=${hopFailures.joinToString(",").take(160)}; ") +
                 "reader=${hopSummary.ifBlank { firstRead.summary }}; top=${firstRead.preview()}"
         )
     }
@@ -197,25 +207,42 @@ class HttpPlayerExtractor(
 
     private data class FetchedPage(val html: String, val finalUrl: String)
 
-    private fun fetch(url: String, referer: String? = null): FetchedPage? {
-        val httpUrl = runCatching { url.toHttpUrl() }.getOrNull() ?: return null
+    /** One fetch either brings a page or says exactly why it did not. */
+    private sealed class FetchResult {
+        data class Ok(val page: FetchedPage) : FetchResult()
+        data class Failed(val reason: String) : FetchResult()
+    }
+
+    private fun fetch(url: String, referer: String? = null): FetchResult {
+        val httpUrl = runCatching { url.toHttpUrl() }.getOrNull()
+            ?: return FetchResult.Failed("unparseable url")
         val request = SharedHttp.browserRequest(httpUrl, referer)
         return runCatching {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                val body = response.body ?: return@use null
+                if (!response.isSuccessful) {
+                    return@use FetchResult.Failed("status=${response.code}")
+                }
+                val body = response.body ?: return@use FetchResult.Failed("empty body")
                 val contentType = body.contentType()?.toString().orEmpty()
-                if (contentType.isNotBlank() && !contentType.contains("html", true)) return@use null
+                if (contentType.isNotBlank() && !contentType.contains("html", true)) {
+                    return@use FetchResult.Failed("contentType=${contentType.take(60)}")
+                }
                 val buffer = okio.Buffer()
                 val source = body.source()
                 while (buffer.size <= maxDocumentBytes) {
                     val read = source.read(buffer, minOf(8192L, maxDocumentBytes + 1 - buffer.size))
                     if (read == -1L) break
                 }
-                if (buffer.size > maxDocumentBytes) return@use null
+                if (buffer.size > maxDocumentBytes) {
+                    return@use FetchResult.Failed("body>maxDocumentBytes($maxDocumentBytes)")
+                }
                 val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                FetchedPage(String(buffer.readByteArray(), charset), response.request.url.toString())
+                FetchResult.Ok(
+                    FetchedPage(String(buffer.readByteArray(), charset), response.request.url.toString())
+                )
             }
-        }.getOrNull()
+        }.getOrElse {
+            FetchResult.Failed("${it::class.java.simpleName}: ${it.message?.take(120).orEmpty()}")
+        }
     }
 }
