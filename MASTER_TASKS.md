@@ -178,3 +178,19 @@ Verified locally: 22/22 JVM unit tests (new `PageReaderTest`, 13 cases; existing
 - w3schools html5 video page -> `method=http`, 2 direct media files with HEAD sizes (mov_bbb.mp4 788493 B, mov_bbb.ogg 614492 B).
 
 Known boundary, unchanged and documented: pages whose players exist only after JavaScript (1vid.xyz, 3isk's `/embed/`, wsflix) yield no static sources and still need the hidden WebView fallback. versionCode is now 8. CI verification pending.
+
+### 2026-12-09 - Title recognition fixed for watch.php sites (Instinct)
+
+His first phone run of 0.2.0+5519f5c on `https://mycima.directory/` finished the scan with `visited=35; links=3333; discovered=0`, every page HTTP 200 with 90-111 anchors, and `newMedia=0` everywhere. The page reader was never reached: no titles were saved, so the batch ran over `total=0`.
+
+Cause, reproduced on the JVM against the live site: this family keeps every title at `watch.php?vid=...`. `DefaultHtmlMetadataExtractor` typed a page only from its path (`/movie/`, `/film/`, `episode`, ...) or from JSON-LD/`og:type` naming a movie or series. A `watch.php` page has a single path segment, its JSON-LD is only `WebSite`/`Organization`, and its `og:type` is plain `video`, so every detail page was rejected. A second problem would have hidden the first: the crawler spent its whole 35-page budget on listing pages (163 and 106 anchors each) before reaching any detail page.
+
+Changes:
+- `DefaultHtmlMetadataExtractor` now also recognises a detail page by what it carries: a `og:video*`/`twitter:player*` declaration, a player-like frame (`embed|player|watch|play|stream|vod` in the frame URL), an `[data-embed-url]` container or a `video`/`source` tag. Ad and tracker frames do not count, so category pages stay out. The title is read before typing, and the type falls back to the title text (الحلقة/episode -> episode, مسلسل/series -> series, otherwise movie).
+- `StaticWebsiteScanner` now queues links that look like a title page (`vid=` query, watch/movie/film/episode/series/tv paths) at the front, so the page budget is spent on titles instead of listings.
+
+Verified on the JVM with the real classes and the app's own jars:
+- Live scan `https://maycima.co/` with the same 35-page budget: `discovered=31` titles (before: 0), per-page `newMedia=1` on each `watch.php` page.
+- End to end on a discovered title `https://maycima.co/watch.php?vid=1b38281265`: `method=http-partial`, 3 candidates - its own `embed.php`, `videos.php`, and the `1vid.xyz` player reached on the hop.
+- Unit tests: 27/27 pass, including 5 new `DefaultHtmlMetadataExtractorTest` cases (watch.php movie, episode, series, a listing page with an ad frame, and a listing route).
+`mycima.directory` itself answers HTTP 403 (Cloudflare) to any non-browser request from this environment, so the live proof runs on the same site family at `maycima.co`, which serves the same markup. versionCode is now 9. CI verification pending.

@@ -7,6 +7,12 @@ import java.util.Locale
 
 /** Conservative, site-independent metadata extraction. */
 class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
+
+    private companion object {
+        /** Frame paths that mean "this page plays something", not an ad slot. */
+        val PLAYER_FRAME_HINT = Regex("(embed|player|watch|play|stream|vod)", RegexOption.IGNORE_CASE)
+    }
+
     override fun extract(html: String, pageUrl: String): DiscoveredMedia? {
         val document = Jsoup.parse(html, pageUrl)
         val path = runCatching { URI(pageUrl).path.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
@@ -40,16 +46,6 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
 
         if (isListingRoute) return null
 
-        val typeHint = when {
-            structuredType.contains("tvepisode") || (pathLooksLikeDetail && path.hasAny("episode", "episodes", "الحلقة", "حلقة")) -> "episode"
-            structuredType.contains("tvseries") || structuredType.contains("tvshow") ||
-                (pathLooksLikeDetail && path.hasAny("series", "tv-show", "مسلسل", "مسلسلات")) -> "series"
-            structuredType.contains("\"movie\"") || ogType.contains("video.movie") ||
-                (pathLooksLikeDetail && path.hasAny("movie", "movies", "film", "films", "فيلم", "افلام", "أفلام")) -> "movie"
-            ogType.contains("video.tv_show") -> "series"
-            else -> null
-        } ?: return null
-
         val title = sequenceOf(
             document.selectFirst("meta[property=og:title]")?.attr("content"),
             document.selectFirst("meta[name=twitter:title]")?.attr("content"),
@@ -57,6 +53,24 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
             document.title()
         ).map { it.orEmpty().trim() }
             .firstOrNull { it.isNotBlank() && !it.equals("home", true) } ?: return null
+
+        val typeHint = when {
+            structuredType.contains("tvepisode") || (pathLooksLikeDetail && path.hasAny("episode", "episodes", "الحلقة", "حلقة")) -> "episode"
+            structuredType.contains("tvseries") || structuredType.contains("tvshow") ||
+                (pathLooksLikeDetail && path.hasAny("series", "tv-show", "مسلسل", "مسلسلات")) -> "series"
+            structuredType.contains("\"movie\"") || ogType.contains("video.movie") ||
+                (pathLooksLikeDetail && path.hasAny("movie", "movies", "film", "films", "فيلم", "افلام", "أفلام")) -> "movie"
+            ogType.contains("video.tv_show") -> "series"
+            // A page that carries a player is a detail page even when neither the path nor
+            // the structured data names a type. mycima-style sites keep every title at
+            // `watch.php?vid=...`, so the path alone can never identify them.
+            hasPlayerSignal(document) -> when {
+                title.hasAny("الحلقة", "حلقة", "episode") -> "episode"
+                title.hasAny("مسلسل", "series", "tv show", "tv-show") -> "series"
+                else -> "movie"
+            }
+            else -> null
+        } ?: return null
 
         val description = sequenceOf(
             document.selectFirst("meta[property=og:description]")?.attr("content"),
@@ -79,6 +93,26 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
             description = description,
             releaseYear = year
         )
+    }
+
+    /**
+     * True when the page itself carries something playable: a video meta declaration, a
+     * player-like frame, an embed-url container, or a media tag. Ad and tracker frames do
+     * not count, which is what keeps category pages from being read as titles.
+     */
+    private fun hasPlayerSignal(document: org.jsoup.nodes.Document): Boolean {
+        if (document.selectFirst(
+                "meta[property=og:video], meta[property=og:video:url], meta[property=og:video:secure_url], " +
+                    "meta[name=twitter:player], meta[name=twitter:player:stream]"
+            ) != null
+        ) return true
+        if (document.selectFirst("video[src], video source[src], [data-embed-url]") != null) return true
+        val playerFrame = document.selectFirst("iframe[src], iframe[data-src], embed[src], object[data]") ?: return false
+        val frameUrl = playerFrame.attr("src")
+            .ifBlank { playerFrame.attr("data-src") }
+            .ifBlank { playerFrame.attr("data") }
+            .lowercase(Locale.ROOT)
+        return PLAYER_FRAME_HINT.containsMatchIn(frameUrl)
     }
 
     private fun String.hasAny(vararg values: String): Boolean = values.any { contains(it) }

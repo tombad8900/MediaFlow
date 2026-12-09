@@ -114,7 +114,14 @@ class StaticWebsiteScanner(
                             if (isExcluded(candidate)) return@forEach
                             val key = candidate.toString()
                             if (queued.size < maxPages * 8 && queued.add(key) && !visited.contains(key)) {
-                                queue.add(candidate to depth + 1)
+                                // Spend the page budget on title pages first: listing pages link
+                                // to thousands of pages and can use the whole budget before a
+                                // single detail page is reached.
+                                if (looksLikeDetailPage(candidate)) {
+                                    queue.addFirst(candidate to depth + 1)
+                                } else {
+                                    queue.addLast(candidate to depth + 1)
+                                }
                                 linksQueued++
                             }
                         }
@@ -171,6 +178,15 @@ class StaticWebsiteScanner(
         val candidate = canonical(candidateHost)
         val root = canonical(rootHost)
         return candidate == root || candidate.endsWith(".$root")
+    }
+
+    /** A link that is likely to be one title's own page rather than another listing. */
+    private fun looksLikeDetailPage(url: HttpUrl): Boolean {
+        val path = url.encodedPath.lowercase(Locale.ROOT)
+        val query = url.query.orEmpty().lowercase(Locale.ROOT)
+        if (query.contains("vid=")) return true
+        return path.contains("watch") || path.contains("/movie") || path.contains("/film") ||
+            path.contains("episode") || path.contains("/series") || path.contains("/tv")
     }
 
     private fun isExcluded(url: HttpUrl): Boolean {
