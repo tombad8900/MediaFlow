@@ -9,6 +9,7 @@ import com.tombad8900.mediaflow.data.dao.MediaTitleDao
 import com.tombad8900.mediaflow.data.dao.ScanHistoryDao
 import com.tombad8900.mediaflow.data.dao.SourceTitleDao
 import com.tombad8900.mediaflow.data.dao.WebsiteSourceDao
+import com.tombad8900.mediaflow.data.dao.WorkDao
 import com.tombad8900.mediaflow.data.entity.DiagnosticEventEntity
 import com.tombad8900.mediaflow.data.entity.EpisodeEntity
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
@@ -16,9 +17,15 @@ import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.data.entity.ScanHistoryEntity
 import com.tombad8900.mediaflow.data.entity.SourceTitleCrossRef
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
+import com.tombad8900.mediaflow.data.entity.WorkEntity
+import com.tombad8900.mediaflow.data.entity.WorkEpisodeEntity
+import com.tombad8900.mediaflow.data.entity.WorkServerEntity
 import com.tombad8900.mediaflow.diagnostics.DiagnosticLogger
 import com.tombad8900.mediaflow.scanner.PlayerCandidate
 import com.tombad8900.mediaflow.scanner.PlayerExtractionEngine
+import com.tombad8900.mediaflow.scanner.WorkExtraction
+import com.tombad8900.mediaflow.scanner.WorkPageExtractor
+import com.tombad8900.mediaflow.scanner.hostOf
 import com.tombad8900.mediaflow.scanner.StaticWebsiteScanner
 import com.tombad8900.mediaflow.scanner.WebsiteScanResult
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +56,7 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
     val sourceTitles: SourceTitleDao = database.sourceTitleDao()
     val players: MediaPlayerDao = database.mediaPlayerDao()
     val scanHistory: ScanHistoryDao = database.scanHistoryDao()
+    val works: WorkDao = database.workDao()
 
     fun observeSources(): Flow<List<WebsiteSourceEntity>> = sourceDao.observeAll()
 
@@ -223,6 +231,93 @@ class MediaFlowRepository(private val database: MediaFlowDatabase) {
             filePath = filePath,
             method = result.method
         )
+    }
+
+    /**
+     * The direct route: one work page URL in, that page's own servers out.
+     *
+     * Reads the server list the page itself carries (label and address, in the page's
+     * order), opens the servers one by one, and records for each one whether a stream
+     * request was actually seen. A server is never marked as working on a guess.
+     */
+    suspend fun extractWorkByUrl(
+        extractor: WorkPageExtractor,
+        url: String
+    ): WorkExtraction {
+        val normalized = url.trim()
+        val extraction = extractor.extract(normalized)
+        val existing = works.findByUrl(normalized)
+        val contentType = if (extraction.episodes.isNotEmpty() || extraction.extractedFromEpisode != null) {
+            "series"
+        } else {
+            "movie"
+        }
+        val workId = works.upsertWork(
+            WorkEntity(
+                id = existing?.id ?: 0,
+                url = normalized,
+                title = extraction.title.ifBlank { existing?.title ?: normalized },
+                contentType = contentType,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                lastExtractAt = System.currentTimeMillis()
+            )
+        )
+        val temporary = extraction.streamUrl?.let { hasSensitiveQuery(it) } == true
+        val safeStream = extraction.streamUrl?.let { redactSensitiveQuery(it) }
+        database.withTransaction {
+            works.clearServers(workId)
+            if (extraction.servers.isNotEmpty()) {
+                works.insertServers(
+                    extraction.servers.mapIndexed { index, server ->
+                        val attempt = extraction.attempts.firstOrNull { it.url == server.url }
+                        WorkServerEntity(
+                            workId = workId,
+                            position = index + 1,
+                            label = server.label,
+                            url = server.url,
+                            played = attempt?.played == true,
+                            streamUrl = if (attempt?.played == true) safeStream else null,
+                            detail = attempt?.detail
+                        )
+                    }
+                )
+            }
+            works.clearEpisodes(workId)
+            if (extraction.episodes.isNotEmpty()) {
+                works.insertEpisodes(
+                    extraction.episodes.mapIndexed { index, episode ->
+                        WorkEpisodeEntity(
+                            workId = workId,
+                            position = index + 1,
+                            label = episode.label,
+                            url = episode.url
+                        )
+                    }
+                )
+            }
+        }
+        val playedHost = hostOf(extraction.playedServer?.url.orEmpty())
+        val playedText = if (extraction.playedPosition > 0) {
+            "${extraction.playedPosition}:${extraction.playedLabel}:$playedHost"
+        } else {
+            "none"
+        }
+        val streamText = when {
+            extraction.streamUrl == null -> "none"
+            temporary -> "captured-temporary"
+            else -> "saved"
+        }
+        logDiagnostic(
+            if (extraction.streamUrl != null) "SUCCESS" else "WARNING",
+            "WORK_EXTRACT",
+            if (extraction.streamUrl != null) "تم العثور على بث لرابط عمل" else "لم يُعثر على بث لرابط عمل",
+            "url=$normalized; title=${extraction.title.take(80)}; type=$contentType; " +
+                "servers=${extraction.serversFound}; tried=${extraction.serversTried}; played=$playedText; " +
+                "stream=$streamText; episodes=${extraction.episodes.size}; " +
+                "fromEpisode=${extraction.extractedFromEpisode?.url ?: "none"}; " +
+                "method=${extraction.method}; ${extraction.detail}"
+        )
+        return extraction
     }
 
     suspend fun titlesWithPageUrl(): List<MediaTitleEntity> = titles.findAllWithPageUrl()

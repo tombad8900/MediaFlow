@@ -180,13 +180,33 @@ class StaticWebsiteScanner(
         return candidate == root || candidate.endsWith(".$root")
     }
 
-    /** A link that is likely to be one title's own page rather than another listing. */
+    /**
+     * A link that is likely to be one title's own page rather than another listing.
+     *
+     * Index and pagination routes are rejected first. `/series/...` and
+     * `/episodes/page/N/` used to pass this test, which is how 29 of 32 saved titles
+     * ended up pointing at pages that carry no servers at all.
+     */
     private fun looksLikeDetailPage(url: HttpUrl): Boolean {
         val path = url.encodedPath.lowercase(Locale.ROOT)
         val query = url.query.orEmpty().lowercase(Locale.ROOT)
+        val segments = path.split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return false
+        if (segments.first() in INDEX_ROUTE_SEGMENTS) return false
+        if (segments.any { it == "page" }) return false
+        if (segments.any { segment -> segment.all { character -> character.isDigit() } }) return false
         if (query.contains("vid=")) return true
         return path.contains("watch") || path.contains("/movie") || path.contains("/film") ||
             path.contains("episode") || path.contains("/series") || path.contains("/tv")
+    }
+
+    private companion object {
+        /** Routes that list many works; a page under one of them is never one work. */
+        val INDEX_ROUTE_SEGMENTS = setOf(
+            "series", "episodes", "episode", "movies", "movie", "films", "film",
+            "category", "categories", "genre", "genres", "production", "productions",
+            "page", "tag", "tags", "search", "latest", "home", "tv", "shows"
+        )
     }
 
     private fun isExcluded(url: HttpUrl): Boolean {

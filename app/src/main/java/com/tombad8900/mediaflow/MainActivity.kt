@@ -56,6 +56,7 @@ import com.tombad8900.mediaflow.ui.player.MediaPlayerScreen
 import androidx.compose.runtime.collectAsState
 import com.tombad8900.mediaflow.ui.sources.SourcesScreen
 import com.tombad8900.mediaflow.ui.diagnostics.DiagnosticsScreen
+import com.tombad8900.mediaflow.ui.work.AddWorkScreen
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -81,6 +82,7 @@ private val MediaFlowColorScheme = lightColorScheme(
 
 private enum class MainDestination(val title: String) {
     Library("المكتبة"),
+    Add("إضافة"),
     Sources("المواقع"),
     Settings("الإعدادات")
 }
@@ -139,6 +141,7 @@ private fun MediaFlowApp() {
                             repository = repository,
                             onOpenSources = { destination = MainDestination.Sources.name }
                         )
+                        MainDestination.Add -> AddWorkScreen(repository = repository)
                         MainDestination.Sources -> SourcesScreen(repository = repository, appScope = appScope)
                         MainDestination.Settings -> if (showDiagnostics) {
                             DiagnosticsScreen(repository = repository, onBack = { showDiagnostics = false })

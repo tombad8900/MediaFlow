@@ -32,7 +32,8 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
         val listingRouteSegments = setOf(
             "category", "categories", "genre", "genres", "latest", "popular",
             "upcoming", "home", "search", "tag", "tags", "archive", "tv-series",
-            "tv-shows"
+            "tv-shows", "series", "episodes", "episode", "movies", "movie", "films",
+            "film", "production", "productions", "page", "tv", "shows"
         )
         val isListingRoute = pathSegments.any { segment ->
             segment in listingRouteSegments ||
@@ -106,7 +107,7 @@ class DefaultHtmlMetadataExtractor : MediaMetadataExtractor {
                     "meta[name=twitter:player], meta[name=twitter:player:stream]"
             ) != null
         ) return true
-        if (document.selectFirst("video[src], video source[src], [data-embed-url]") != null) return true
+        if (document.selectFirst("video[src], video source[src], [data-embed-url], [data-watch]") != null) return true
         val playerFrame = document.selectFirst("iframe[src], iframe[data-src], embed[src], object[data]") ?: return false
         val frameUrl = playerFrame.attr("src")
             .ifBlank { playerFrame.attr("data-src") }

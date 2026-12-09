@@ -13,6 +13,7 @@ import com.tombad8900.mediaflow.data.dao.MediaTitleDao
 import com.tombad8900.mediaflow.data.dao.ScanHistoryDao
 import com.tombad8900.mediaflow.data.dao.SourceTitleDao
 import com.tombad8900.mediaflow.data.dao.WebsiteSourceDao
+import com.tombad8900.mediaflow.data.dao.WorkDao
 import com.tombad8900.mediaflow.data.entity.DiagnosticEventEntity
 import com.tombad8900.mediaflow.data.entity.EpisodeEntity
 import com.tombad8900.mediaflow.data.entity.MediaPlayerEntity
@@ -20,6 +21,9 @@ import com.tombad8900.mediaflow.data.entity.MediaTitleEntity
 import com.tombad8900.mediaflow.data.entity.ScanHistoryEntity
 import com.tombad8900.mediaflow.data.entity.SourceTitleCrossRef
 import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
+import com.tombad8900.mediaflow.data.entity.WorkEntity
+import com.tombad8900.mediaflow.data.entity.WorkEpisodeEntity
+import com.tombad8900.mediaflow.data.entity.WorkServerEntity
 
 @Database(
     entities = [
@@ -29,9 +33,12 @@ import com.tombad8900.mediaflow.data.entity.WebsiteSourceEntity
         SourceTitleCrossRef::class,
         MediaPlayerEntity::class,
         ScanHistoryEntity::class,
-        DiagnosticEventEntity::class
+        DiagnosticEventEntity::class,
+        WorkEntity::class,
+        WorkServerEntity::class,
+        WorkEpisodeEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class MediaFlowDatabase : RoomDatabase() {
@@ -42,6 +49,7 @@ abstract class MediaFlowDatabase : RoomDatabase() {
     abstract fun sourceTitleDao(): SourceTitleDao
     abstract fun mediaPlayerDao(): MediaPlayerDao
     abstract fun scanHistoryDao(): ScanHistoryDao
+    abstract fun workDao(): WorkDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -68,7 +76,13 @@ abstract class MediaFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     MediaFlowDatabase::class.java,
                     "mediaflow.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    // This build adds the direct work-by-URL route; nothing saved by an
+                    // older build is carried forward, so an old database is rebuilt.
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

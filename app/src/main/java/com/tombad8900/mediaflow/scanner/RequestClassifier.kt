@@ -9,6 +9,12 @@ import java.util.Locale
  *
  * Pure Kotlin, no Android, so the rules are unit-tested. Fully generic: nothing
  * here names a site.
+ *
+ * A request is only kept when something about it says a *document* is coming
+ * back: its path names a document, its fetch destination is a frame or the main
+ * frame, or it asks for HTML. A URL with no extension used to be kept on the
+ * theory that it might be an API that brings the player in. That rule filled the
+ * player list with font stylesheets, ad scripts and beacons, so it is gone.
  */
 internal object RequestClassifier {
 
@@ -29,11 +35,29 @@ internal object RequestClassifier {
         RegexOption.IGNORE_CASE
     )
 
+    /** `Sec-Fetch-Dest` values that mean a document is being loaded. */
+    private val DOCUMENT_DESTINATIONS = setOf("document", "iframe", "frame", "embed", "object")
+
+    /** `Sec-Fetch-Dest` values that can never be a player page. */
+    private val ASSET_DESTINATIONS = setOf(
+        "script", "style", "image", "font", "audio", "video", "track", "manifest",
+        "worker", "sharedworker", "serviceworker", "report", "prefetch", "prerender"
+    )
+
+    /** Accept values that say "not a document", used when the URL itself has no extension. */
+    private val NON_DOCUMENT_ACCEPT = listOf(
+        "text/css", "javascript", "ecmascript", "image/", "font/", "audio/", "video/",
+        "application/json", "application/xml", "text/plain", "application/octet-stream"
+    )
+
     /**
      * Returns [KIND_MEDIA] for a playable file, [KIND_PLAYER_PAGE] for a document
      * that may carry one, and null for anything that cannot be a source.
+     *
+     * [fetchDest] is the request's `Sec-Fetch-Dest` header when the platform
+     * provides it; it is the strongest evidence of what the request is for.
      */
-    fun classify(url: String, acceptHeader: String?, pageUrl: String): String? {
+    fun classify(url: String, acceptHeader: String?, pageUrl: String, fetchDest: String? = null): String? {
         if (url.isBlank()) return null
         val lowered = url.lowercase(Locale.ROOT)
         if (!lowered.startsWith("http://") && !lowered.startsWith("https://")) return null
@@ -45,11 +69,17 @@ internal object RequestClassifier {
         if (ASSET_EXTENSION.containsMatchIn(path)) return null
         // A media file named in the query is still a media file (`?file=stream.mp4`).
         if (MEDIA_EXTENSION.containsMatchIn(url)) return KIND_MEDIA
-        if (acceptHeader?.contains("text/html", ignoreCase = true) == true) return KIND_PLAYER_PAGE
+
+        val dest = fetchDest?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (dest in DOCUMENT_DESTINATIONS) return KIND_PLAYER_PAGE
+        if (dest in ASSET_DESTINATIONS) return null
+
+        val accept = acceptHeader.orEmpty().lowercase(Locale.ROOT)
+        if (accept.contains("text/html")) return KIND_PLAYER_PAGE
+        if (accept.isNotBlank() && NON_DOCUMENT_ACCEPT.any { accept.contains(it) }) return null
         if (DOCUMENT_EXTENSION.containsMatchIn(path)) return KIND_PLAYER_PAGE
-        // No extension at all: a route or an API answer, either of which can be the
-        // request that brings the player in.
-        val lastSegment = path.substringAfterLast('/')
-        return if (lastSegment.contains('.')) null else KIND_PLAYER_PAGE
+        // Nothing here says a document is coming back. A font stylesheet, an ad
+        // script and a tracking beacon all look like this, so it is not a page.
+        return null
     }
 }

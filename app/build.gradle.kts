@@ -12,8 +12,8 @@ android {
         applicationId = "com.tombad8900.mediaflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.2.0+${gitCommitSha()}"
+        versionCode = 14
+        versionName = "0.3.0+${gitCommitSha()}"
     }
 
     signingConfigs {

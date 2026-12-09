@@ -250,3 +250,21 @@ Changes:
 - `HttpPlayerExtractor` returns a reason for every failure (status code, content type, oversize body, exception name and message) and lists the failures of the hops it skipped; the engine keeps that reason in the combined `http=` field instead of a bare `0c`.
 
 Unit tests: 43/43, including 4 new `BatchOutcomeTest` cases. versionCode is now 13.
+
+### 2026-12-09 - The direct route: one work URL in, its own servers out (Instinct)
+
+The site crawl was reading index pages. All 32 saved titles pointed at `/series/<slug>/` (29) or `/episodes/page/N/` (3); neither is a work page on this site, and on a real work page the servers are `<li data-watch>` items inside `div#WatchList`, which a link-only crawl never sees. The captured list was therefore 100% of what an index page requests: ad creatives, the Changa stylesheet, a Cloudflare beacon, a gravatar avatar.
+
+This build adds a second, direct route and stops the crawl from inventing titles.
+
+- new `ServerListReader` (pure, unit-tested): reads `#WatchList li[data-watch]` into label + address, in page order, primary first; reads a series page's episode links; parses the hidden WebView's live-DOM payload with the same rules. Path decoding is forced to UTF-8, because `URI.path` decodes with the platform charset and turned Arabic episode slugs into question marks.
+- new `WorkPageExtractor`: loads exactly the pasted work page, reads its server list, then opens the servers in the page's own order and stops at the first one that yields a stream. A server counts as played only when a request for a media file was actually seen. Each server reports label, position, played or failed. `mediaPlaybackRequiresUserGesture` is off so a `preload=auto` player is allowed to request its manifest.
+- `RequestClassifier`: the "no extension, so it might be a page" rule is gone. A request is a player page only when its path names a document, its `Sec-Fetch-Dest` is a frame or the main frame, or it asks for HTML. Stylesheets, scripts, beacons and avatars are dropped.
+- new `CandidateRanker` (pure, unit-tested): the list shows the site's own servers first, primary server first; hops prefer a frame the page loads, then documents on the server links' host family.
+- `StaticWebsiteScanner.looksLikeDetailPage` and `DefaultHtmlMetadataExtractor` reject index and pagination routes (`/series/...`, `/episodes/page/N/`, `/movies/`, `/production/...`, any `/page/`), so those can never be saved as a title again. `hasPlayerSignal` also recognises a `data-watch` server list.
+- new tables `works`, `work_servers`, `work_episodes` (database version 4, rebuilt on upgrade: nothing is carried forward), and a new "إضافة" tab that takes one URL and shows the result: servers found, servers tried, which one played, per-server label and status.
+- `WORK_EXTRACT` log line per work: `servers=`, `tried=`, `played=<position>:<label>:<host>`, `stream=none|captured-temporary|saved`, `episodes=`, `fromEpisode=`. A signed stream link keeps the existing redaction policy and is reported as captured, not as a failure.
+
+Verified against the live page on 2026-12-09: the Avngrs Endgame work page returns 218,280 bytes with the watch block server-rendered, five servers in page order (Vidsharing, vidara, uqload, voe, Vinvo), and the primary one yields an m3u8 through its embed page; the other four returned no stream in the same static check. Episodes are listed but only the first one is opened in this build.
+
+Unit tests: 21/21 in the scanner set run locally (whole suite runs in CI). versionCode is now 14.

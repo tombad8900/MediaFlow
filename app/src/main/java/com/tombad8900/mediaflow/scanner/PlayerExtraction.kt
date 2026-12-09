@@ -18,7 +18,17 @@ data class PlayerExtractionResult(
      */
     val method: String,
     /** Short machine-readable diagnostic detail for the central log. */
-    val detail: String
+    val detail: String,
+    /** How many real servers (the site's own server links) this title carried. */
+    val serversFound: Int = 0,
+    /** How many of them the app actually opened. */
+    val serversTried: Int = 0,
+    /** 1-based position of the server that produced the stream, 0 when none did. */
+    val playedServerPosition: Int = 0,
+    /** Host of the server that produced the stream, empty when none did. */
+    val playedServerHost: String = "",
+    /** True when a media stream was seen, whether or not its link could be saved as-is. */
+    val streamCaptured: Boolean = false
 )
 
 internal val MEDIA_URL_REGEX = Regex(
@@ -36,42 +46,71 @@ internal fun sameSite(candidateHost: String, rootHost: String): Boolean {
     return root.isNotBlank() && (candidate == root || candidate.endsWith(".$root"))
 }
 
+/** What the page script found: usable references, and the frames that must never be used. */
+internal data class ScriptCandidates(
+    val found: List<PlayerCandidate> = emptyList(),
+    /** URLs of frames the page hides (zero size, display:none): trackers, not servers. */
+    val hidden: Set<String> = emptySet()
+)
+
 /** Parses the JSON payload returned by WebView.evaluateJavascript(EXTRACT_SCRIPT). */
-internal fun parseScriptCandidates(raw: String?): List<PlayerCandidate> {
-    if (raw.isNullOrBlank() || raw == "null") return emptyList()
+internal fun parseScriptResult(raw: String?): ScriptCandidates {
+    if (raw.isNullOrBlank() || raw == "null") return ScriptCandidates()
     return runCatching {
-        val decoded = JSONTokener(raw).nextValue() as? String ?: return@runCatching emptyList()
+        val decoded = JSONTokener(raw).nextValue() as? String ?: return@runCatching ScriptCandidates()
         val array = JSONArray(decoded)
-        buildList {
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val url = item.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                    ?: continue
-                val kind = item.optString("kind").takeIf { it == "media" || it == "player_page" }
-                    ?: continue
-                add(PlayerCandidate(url, kind))
+        val found = mutableListOf<PlayerCandidate>()
+        val hidden = mutableSetOf<String>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val url = item.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?: continue
+            when (item.optString("kind")) {
+                "hidden" -> hidden.add(url)
+                "media", "player_page" -> {
+                    val origin = item.optString("origin").takeIf { it.isNotBlank() }
+                        ?: PlayerCandidate.ORIGIN_DOM
+                    found.add(PlayerCandidate(url, item.optString("kind"), origin = origin))
+                }
             }
-        }.distinctBy { "${it.kind}|${it.url}" }.take(20)
-    }.getOrDefault(emptyList())
+        }
+        ScriptCandidates(
+            found = found.distinctBy { "${it.kind}|${it.url}" }.take(40),
+            hidden = hidden
+        )
+    }.getOrDefault(ScriptCandidates())
 }
+
+internal fun parseScriptCandidates(raw: String?): List<PlayerCandidate> = parseScriptResult(raw).found
 
 internal const val EXTRACT_SCRIPT = """
 (function() {
   const found = [];
-  const add = (value, kind) => {
+  const add = (value, kind, origin) => {
     try {
       const url = new URL(value, location.href);
       if (url.protocol === 'http:' || url.protocol === 'https:') {
-        found.push({url: url.href, kind: kind});
+        found.push({url: url.href, kind: kind, origin: origin || 'dom'});
       }
     } catch (_) {}
   };
-  document.querySelectorAll('iframe[src], iframe[data-src], video[src], video source[src], source[src], embed[src], object[data]').forEach((element) => {
+  const isHiddenFrame = (element) => {
+    try {
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width < 8 || rect.height < 8 ||
+        style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0';
+    } catch (_) { return false; }
+  };
+  document.querySelectorAll('iframe[src], iframe[data-src], embed[src], object[data]').forEach((element) => {
     const value = element.getAttribute('src') || element.getAttribute('data-src') || element.getAttribute('data') || '';
-    const tag = element.tagName.toLowerCase();
-    add(value, tag === 'video' || tag === 'source' ? 'media' : 'player_page');
+    if (isHiddenFrame(element)) { add(value, 'hidden', 'iframe'); return; }
+    add(value, 'player_page', 'iframe');
   });
-  document.querySelectorAll('video').forEach((video) => add(video.currentSrc || video.src, 'media'));
+  document.querySelectorAll('video[src], video source[src], source[src]').forEach((element) => {
+    add(element.getAttribute('src') || '', 'media', 'dom');
+  });
+  document.querySelectorAll('video').forEach((video) => add(video.currentSrc || video.src, 'media', 'dom'));
   document.querySelectorAll('*').forEach((element) => {
     Array.from(element.attributes || []).forEach((attribute) => {
       const name = attribute.name.toLowerCase();
@@ -79,19 +118,21 @@ internal const val EXTRACT_SCRIPT = """
       const value = String(attribute.value || '').trim();
       if (value.length < 12 || value.indexOf('http') !== 0) return;
       if (/\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|css|js|mjs|woff2?|ttf|otf|map|json|xml|pdf)(?:$|[?#])/i.test(value)) return;
-      if (/\.(m3u8|mpd|mp4|m4v|webm|mkv|mov|flv)(?:$|[?#])/i.test(value)) { add(value, 'media'); return; }
-      if (/(watch|play|embed|player|server|video|file|stream|src|url|link|media|iframe|vid|mirror|download)/i.test(name.slice(5))) add(value, 'player_page');
+      if (/\.(m3u8|mpd|mp4|m4v|webm|mkv|mov|flv)(?:$|[?#])/i.test(value)) { add(value, 'media', 'dom'); return; }
+      const field = name.slice(5);
+      if (/(watch|server|mirror)/i.test(field)) { add(value, 'player_page', 'server_link'); return; }
+      if (/(play|embed|player|video|file|stream|src|url|link|media|iframe|vid|download)/i.test(field)) add(value, 'player_page', 'dom');
     });
   });
   document.querySelectorAll('a[href]').forEach((anchor) => {
     try {
       const url = new URL(anchor.href, location.href);
-      if (/(player|embed|watch|play|stream|vod)/i.test(url.pathname)) { add(url.href, 'player_page'); return; }
-      if (url.search && url.pathname === location.pathname && url.search !== location.search) add(url.href, 'player_page');
+      if (/(player|embed|watch|play|stream|vod)/i.test(url.pathname)) { add(url.href, 'player_page', 'dom'); return; }
+      if (url.search && url.pathname === location.pathname && url.search !== location.search) add(url.href, 'player_page', 'dom');
     } catch (_) {}
   });
   performance.getEntriesByType('resource').forEach((entry) => {
-    if (/\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name) || /(manifest|playlist|stream)/i.test(entry.name)) add(entry.name, 'media');
+    if (/\.(m3u8|mp4|m4v|mpd|webm)(?:$|[?#])/i.test(entry.name) || /(manifest|playlist|stream)/i.test(entry.name)) add(entry.name, 'media', 'network');
   });
   return JSON.stringify(found);
 })()
@@ -125,16 +166,19 @@ class HttpPlayerExtractor(
         // Layer 1: the generic page reader lists every source this page carries.
         val firstRead = PageReader.read(firstPage.html, firstPage.finalUrl)
         firstRead.sources.forEach {
-            collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind)))
+            collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind), origin = originOf(it.origin)))
         }
         if (collected.values.any { it.kind == "media" }) {
             return PlayerExtractionResult(
                 withSizes(collected.values.take(maxCandidates), firstPage.finalUrl), "http",
-                "page=${firstPage.finalUrl}; candidates=${collected.size}; reader=${firstRead.summary}; top=${firstRead.preview()}"
+                "page=${firstPage.finalUrl}; candidates=${collected.size}; reader=${firstRead.summary}; top=${firstRead.preview()}",
+                serversFound = serverCount(collected.values)
             )
         }
-        // Try up to three player-page/watch-variant hops until playable media appears.
-        val hops = collected.values.filter { it.kind == "player_page" && it.url != pageUrl }.take(3)
+        // Try up to three of the page's own servers (primary first) until playable media appears.
+        val hops = CandidateRanker.serverLinks(collected.values.toList()).take(3).mapNotNull { url ->
+            collected.values.firstOrNull { it.url == url }
+        }
         var referer = firstPage.finalUrl
         val tried = mutableListOf<String>()
         val hopFailures = mutableListOf<String>()
@@ -151,12 +195,17 @@ class HttpPlayerExtractor(
             val read = PageReader.read(page.html, page.finalUrl)
             hopSummary = read.summary
             read.sources.forEach {
-                collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind)))
+                collected.putIfAbsent("${it.kind}|${it.url}", PlayerCandidate(it.url, candidateKind(it.kind), origin = originOf(it.origin)))
             }
             if (collected.values.any { it.kind == "media" }) {
                 return PlayerExtractionResult(
                     withSizes(collected.values.take(maxCandidates), page.finalUrl), "http",
-                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}; reader=$hopSummary"
+                    "hops=${tried.size}; lastHop=${page.finalUrl}; candidates=${collected.size}; reader=$hopSummary",
+                    serversFound = serverCount(collected.values),
+                    serversTried = tried.size,
+                    playedServerPosition = tried.size,
+                    playedServerHost = hostOf(hop.url),
+                    streamCaptured = true
                 )
             }
         }
@@ -165,9 +214,17 @@ class HttpPlayerExtractor(
             if (collected.isEmpty()) "http-empty" else "http-partial",
             "no media after ${tried.size} hops; candidates=${collected.size}; " +
                 (if (hopFailures.isEmpty()) "" else "hopFailures=${hopFailures.joinToString(",").take(160)}; ") +
-                "reader=${hopSummary.ifBlank { firstRead.summary }}; top=${firstRead.preview()}"
+                "reader=${hopSummary.ifBlank { firstRead.summary }}; top=${firstRead.preview()}",
+            serversFound = serverCount(collected.values),
+            serversTried = tried.size
         )
     }
+
+    /** How many server links the page itself lists. */
+    private fun serverCount(candidates: Collection<PlayerCandidate>): Int =
+        candidates.count {
+            it.kind == "player_page" && it.origin == PlayerCandidate.ORIGIN_SERVER_LINK
+        }
 
     /** HEAD-probes up to 5 direct media files for their Content-Length. */
     private fun withSizes(candidates: List<PlayerCandidate>, referer: String?): List<PlayerCandidate> {
@@ -199,8 +256,23 @@ class HttpPlayerExtractor(
      */
     fun parseCandidates(html: String, baseUrl: String): List<PlayerCandidate> =
         PageReader.read(html, baseUrl).sources.map { source ->
-            PlayerCandidate(source.url, candidateKind(source.kind))
+            PlayerCandidate(source.url, candidateKind(source.kind), origin = originOf(source.origin))
         }
+
+    /**
+     * Maps the page reader's description of where a source was found onto the app's
+     * origin, which decides the order servers and pages are tried in.
+     */
+    private fun originOf(readerOrigin: String): String {
+        val lowered = readerOrigin.lowercase(Locale.ROOT)
+        return when {
+            lowered.startsWith("iframe") || lowered.startsWith("embed") || lowered.startsWith("object") ->
+                PlayerCandidate.ORIGIN_IFRAME
+            lowered.contains("watch") || lowered.contains("server") || lowered.contains("mirror") ->
+                PlayerCandidate.ORIGIN_SERVER_LINK
+            else -> PlayerCandidate.ORIGIN_DOM
+        }
+    }
 
     private fun candidateKind(kind: String): String =
         if (kind == PageSource.KIND_MEDIA) "media" else "player_page"
