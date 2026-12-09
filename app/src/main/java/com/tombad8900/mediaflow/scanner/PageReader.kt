@@ -66,7 +66,10 @@ data class PageReadResult(
  * What it reads:
  * - elements: `iframe`/`embed`/`object`/`video`/`source`/`audio`, plus any element
  *   carrying a `data-embed-url`, `data-player`, `data-video`, `data-file`,
- *   `data-stream`, `data-iframe`, `data-url`, `data-src` or `data-href` attribute;
+ *   `data-stream`, `data-iframe`, `data-url`, `data-src` or `data-href` attribute,
+ *   and any other `data-*` attribute whose name says what it holds (watch, play,
+ *   embed, server, video, file, stream, src, url, link, media, iframe, vid, mirror,
+ *   download) and whose value is an absolute URL;
  * - metadata: `og:video*`, `twitter:player*`, `embedUrl`, `contentUrl`;
  * - inline scripts: absolute media URLs (including JSON-escaped ones) and quoted URLs
  *   that follow an embed/player/video/file/src/url/stream key;
@@ -111,6 +114,11 @@ object PageReader {
         "data-stream", "data-media", "data-file"
     )
     private val LABEL_ATTRS = listOf("title", "data-server", "data-server-name", "data-name", "name", "aria-label")
+    /** A `data-*` attribute name that says its value is something to play. */
+    private val PLAYER_ATTR_NAME = Regex(
+        """(watch|play|embed|player|server|video|file|stream|src|url|link|media|iframe|vid|mirror|download)""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun read(html: String, pageUrl: String): PageReadResult {
         val prepared = NOSCRIPT_CLOSE.replace(NOSCRIPT_OPEN.replace(html, "<div>"), "</div>")
@@ -153,6 +161,7 @@ object PageReader {
         document.getAllElements().forEach { element ->
             val tag = element.tagName().lowercase(Locale.ROOT)
             val label = labelOf(element)
+                ?: element.ownText().trim().takeIf { it.isNotEmpty() && it.length <= 40 }
             URL_ATTRS.forEach { attr ->
                 if (!element.hasAttr(attr)) return@forEach
                 val value = element.attr(attr)
@@ -166,6 +175,22 @@ object PageReader {
                     else -> null
                 }
                 add(value, kind, "$tag[$attr]", label)
+            }
+            // A server list is often plain elements carrying the URL in a data
+            // attribute: <li data-watch="https://host/play/...">Server name</li>.
+            // No anchor, no iframe, no metadata anywhere on the page.
+            element.attributes().forEach { attribute ->
+                val name = attribute.key.lowercase(Locale.ROOT)
+                if (!name.startsWith("data-") || URL_ATTRS.contains(name)) return@forEach
+                val value = attribute.value.trim()
+                if (value.length < 12 || !value.startsWith("http")) return@forEach
+                if (ASSET_EXTENSION.containsMatchIn(value)) return@forEach
+                val kind = when {
+                    MEDIA_EXTENSION.containsMatchIn(value) -> PageSource.KIND_MEDIA
+                    PLAYER_ATTR_NAME.containsMatchIn(name.removePrefix("data-")) -> PageSource.KIND_EMBED
+                    else -> null
+                }
+                add(value, kind, "$tag[$name]", label)
             }
             if (tag == "a" && element.hasAttr("href")) {
                 val href = element.attr("href")

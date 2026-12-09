@@ -72,6 +72,17 @@ internal const val EXTRACT_SCRIPT = """
     add(value, tag === 'video' || tag === 'source' ? 'media' : 'player_page');
   });
   document.querySelectorAll('video').forEach((video) => add(video.currentSrc || video.src, 'media'));
+  document.querySelectorAll('*').forEach((element) => {
+    Array.from(element.attributes || []).forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      if (name.indexOf('data-') !== 0) return;
+      const value = String(attribute.value || '').trim();
+      if (value.length < 12 || value.indexOf('http') !== 0) return;
+      if (/\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|css|js|mjs|woff2?|ttf|otf|map|json|xml|pdf)(?:$|[?#])/i.test(value)) return;
+      if (/\.(m3u8|mpd|mp4|m4v|webm|mkv|mov|flv)(?:$|[?#])/i.test(value)) { add(value, 'media'); return; }
+      if (/(watch|play|embed|player|server|video|file|stream|src|url|link|media|iframe|vid|mirror|download)/i.test(name.slice(5))) add(value, 'player_page');
+    });
+  });
   document.querySelectorAll('a[href]').forEach((anchor) => {
     try {
       const url = new URL(anchor.href, location.href);

@@ -31,6 +31,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
 
     suspend fun extract(
         pageUrl: String,
+        /** Player pages the page reader already found: where the site's own player lives. */
+        seeds: List<String> = emptyList(),
         timeoutMs: Long = 45_000L,
         settleMs: Long = 4_000L,
         afterActivateMs: Long = 3_500L
@@ -44,6 +46,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             var activatedOnThisPage = false
             var activations = 0
             var hops = 0
+            var seedIndex = 0
             var lastActivation = "none"
             var completed = false
             val handler = Handler(Looper.getMainLooper())
@@ -62,7 +65,9 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                             candidates = collected.values.toList().take(20),
                             method = method,
                             detail = "blockedRequests=$blockedRequests; blockedNavigations=$blockedNavigations; " +
-                                "hops=$hops; activations=$activations; $note"
+                                "hops=$hops; activations=$activations; " +
+                                "lastUrl=${runCatching { webView.url }.getOrNull().orEmpty()}; " +
+                                "title=${runCatching { webView.title }.getOrNull().orEmpty().take(60)}; $note"
                         )
                     )
                 }
@@ -99,8 +104,19 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                         titlePage = false
                         activatedOnThisPage = false
                         hops++
-                        webView.loadUrl(hop.url)
+                        webView.loadUrl(hop.url, headersFor(currentUrl ?: pageUrl))
                         return@evaluateJavascript
+                    }
+                    // The page carried server links but no player of its own: open them,
+                    // because that is where the site builds the player.
+                    if (seedIndex < seeds.size) {
+                        val seed = seeds[seedIndex++]
+                        if (!isBlockedHost(hostOf(seed))) {
+                            activatedOnThisPage = false
+                            hops++
+                            webView.loadUrl(seed, headersFor(pageUrl))
+                            return@evaluateJavascript
+                        }
                     }
                     complete("webview-hidden", "candidates=${collected.size}; lastActivation=$lastActivation")
                 }
@@ -165,13 +181,28 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 handler.post { complete("webview-cancelled", "extraction coroutine cancelled") }
             }
 
-            webView.loadUrl(pageUrl)
+            // A plain WebView announces itself as one ("; wv"); several sites answer
+            // that with a stripped or redirected page. Ask as the browser it is.
+            runCatching {
+                val ua = webView.settings.userAgentString.orEmpty()
+                if (ua.contains("; wv")) webView.settings.userAgentString = ua.replace("; wv", "")
+            }
+            webView.loadUrl(pageUrl, headersFor(rootOf(pageUrl)))
             handler.postDelayed(
                 { complete("webview-timeout", "timeoutMs=$timeoutMs; candidates=${collected.size}") },
                 timeoutMs
             )
         }
     }
+
+    /** The site root of [url]: what a browser sends as the Referer from one of its pages. */
+    private fun rootOf(url: String): String = runCatching {
+        val uri = java.net.URI(url)
+        "${uri.scheme}://${uri.rawAuthority}/"
+    }.getOrDefault("")
+
+    private fun headersFor(referer: String): Map<String, String> =
+        if (referer.isBlank()) emptyMap() else mapOf("Referer" to referer)
 
     private fun isBlockedHost(host: String): Boolean =
         BLOCKED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }

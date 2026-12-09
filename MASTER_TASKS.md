@@ -194,3 +194,25 @@ Verified on the JVM with the real classes and the app's own jars:
 - End to end on a discovered title `https://maycima.co/watch.php?vid=1b38281265`: `method=http-partial`, 3 candidates - its own `embed.php`, `videos.php`, and the `1vid.xyz` player reached on the hop.
 - Unit tests: 27/27 pass, including 5 new `DefaultHtmlMetadataExtractorTest` cases (watch.php movie, episode, series, a listing page with an ad frame, and a listing route).
 `mycima.directory` itself answers HTTP 403 (Cloudflare) to any non-browser request from this environment, so the live proof runs on the same site family at `maycima.co`, which serves the same markup. versionCode is now 9. CI verification pending.
+
+### 2026-12-09 - Server lists carried in data attributes, and the fallback starts where the player is (Instinct)
+
+His run of 0.2.0+39e98be saved titles, then a title came back `webview-hidden` with no candidate. Cause, read off the live page: on this site family the whole server list sits in `data-watch` attributes on plain list items inside `div.WatchServers#WatchList`, with no anchor, no iframe, no `og:video` and no JSON-LD anywhere on the page:
+
+    <div class="WatchServers" id="WatchList">
+      <ul class="WatchServersList"><ul id="watch">
+        <li data-watch="https://govid.live/play/=...">Vidsharing</li>   (5 servers)
+
+The reader only looked at `src`/`href`/media tags/a fixed list of `data-*` names, so it returned `sources=0`; the HTTP attempt reported `http-empty`, and the hidden WebView was then pointed at the title page, which carries no player at all. Each server link opens a page that builds its iframe from obfuscated JavaScript (its own title is "Full Page iFrame (PHP Base64)"), which is why the plain-HTTP path cannot finish it.
+
+Changes, all generic:
+- `PageReader` reads any `data-*` attribute whose name says what it holds (watch, play, embed, player, server, video, file, stream, src, url, link, media, iframe, vid, mirror, download) and whose value is an absolute URL; a media extension wins over the name. Share links, image attributes and same-host tracking attributes stay out. The element's own short text becomes the server label (`Vidsharing`, `voe`).
+- `EXTRACT_SCRIPT` in the WebView captures the same attributes, so both paths see the same page the same way.
+- `PlayerExtractionEngine` hands the WebView the HTTP player pages it found (up to two) as seeds, so the fallback opens the server page instead of only the title page.
+- `HiddenWebViewExtractor` opens seeds after the title page, sends a Referer the way a browser does, drops the `; wv` marker from the WebView user agent, and reports `lastUrl` and `title` in the diagnostic detail so a redirect or a block is visible instead of silent.
+
+Verified on the JVM with the app's own classes and jars:
+- `parseCandidates` on the markup captured from the live title page: 5 `player_page` candidates on `govid.live` (before: 0).
+- Live `https://maycima.co/watch.php?vid=1b38281265`: unchanged, `http-partial`, 3 candidates - no regression.
+- Unit tests: 22/22, including 4 new `PageReaderDataAttributeTest` cases (the real server-list markup, a media file in a data attribute, share/image/nonce attributes ignored, a same-host tracking attribute ignored).
+versionCode is now 10. CI verification pending.
