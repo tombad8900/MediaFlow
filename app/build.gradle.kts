@@ -12,8 +12,29 @@ android {
         applicationId = "com.tombad8900.mediaflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
+        versionCode = 11
         versionName = "0.2.0+${gitCommitSha()}"
+    }
+
+    signingConfigs {
+        // One fixed debug key, committed on purpose. CI runners generate a fresh
+        // debug keystore on every run, so two builds of the same app carried two
+        // different certificates and Android refused to install the new one over
+        // the old ("package conflicts with existing package"). This key is debug
+        // only: it signs debug builds, it is not a release key, and it holds no
+        // secret worth protecting.
+        create("committedDebug") {
+            storeFile = rootProject.file("keystore/mediaflow-debug.jks")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("committedDebug")
+        }
     }
 
     buildFeatures {

@@ -216,3 +216,13 @@ Verified on the JVM with the app's own classes and jars:
 - Live `https://maycima.co/watch.php?vid=1b38281265`: unchanged, `http-partial`, 3 candidates - no regression.
 - Unit tests: 22/22, including 4 new `PageReaderDataAttributeTest` cases (the real server-list markup, a media file in a data attribute, share/image/nonce attributes ignored, a same-host tracking attribute ignored).
 versionCode is now 10. CI verification pending.
+
+### 2026-12-09 - One fixed debug key, so a new build installs over the old one (Instinct)
+
+Every build so far was signed by the key the CI runner happened to generate for that run, so each APK carried a different certificate and Android refused to install it over the previous one with a package conflict. He had to uninstall between builds.
+
+- `keystore/mediaflow-debug.jks` is committed: RSA 2048, alias `androiddebugkey`, store and key password `android`, validity 10000 days, certificate SHA-256 `9D:80:7F:05:C5:FB:75:0A:F4:07:6A:ED:84:91:7E:1C:56:C2:0D:BF:60:99:CA:7B:94:F8:9C:03:A2:C5:9C:E1`. It signs debug builds only; it is not a release key.
+- `app/build.gradle.kts` signs the debug build type with it.
+- `android.yml` prints the signing certificate of the built APK, so every run shows its fingerprint in the log.
+
+The first build signed with this key still needs one uninstall, because the previous builds carry a different certificate. After that, every build installs over the one before it. versionCode is now 11.
