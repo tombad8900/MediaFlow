@@ -158,7 +158,7 @@ class WorkPageExtractor(private val appContext: Context) {
                 if (phase == PHASE_PAGE) {
                     webView.evaluateJavascript(SERVER_LIST_SCRIPT) { raw ->
                         if (completed) return@evaluateJavascript
-                        val scan = parseWorkPageScan(raw)
+                        val scan = ServerListReader.parseScriptScan(raw)
                         pageTitle = scan.title
                         servers = scan.servers
                         episodes = scan.episodes

@@ -268,3 +268,5 @@ This build adds a second, direct route and stops the crawl from inventing titles
 Verified against the live page on 2026-12-09: the Avngrs Endgame work page returns 218,280 bytes with the watch block server-rendered, five servers in page order (Vidsharing, vidara, uqload, voe, Vinvo), and the primary one yields an m3u8 through its embed page; the other four returned no stream in the same static check. Episodes are listed but only the first one is opened in this build.
 
 Unit tests: 21/21 in the scanner set run locally (whole suite runs in CI). versionCode is now 14.
+
+Correction, same day: the first push of this build did not compile. `WorkPageExtractor` called the payload parser by a name that does not exist (`parseWorkPageScan` instead of `ServerListReader.parseScriptScan`), which the earlier local test compile missed because it never compiled the Android-facing file. The whole scanner package is now compiled locally against the real Android 34 API jar, and the whole scanner test set runs 52/52 locally, before pushing.
